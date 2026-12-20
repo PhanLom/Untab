@@ -1,0 +1,22 @@
+{
+  "titlebar.back": "Back",
+  "titlebar.reload": "Reload",
+  "titlebar.edit": "Pin something from the page",
+  "titlebar.editing": "Click anything on the page to pin it here. Esc to stop.",
+  "titlebar.remove": "Unpin",
+  "titlebar.missing": "Not on this page",
+  "titlebar.minimize": "Minimize",
+  "titlebar.maximize": "Maximize",
+  "titlebar.restore": "Restore",
+  "titlebar.close": "Close",
+  "home.apps": "Your apps",
+  "home.empty": "No apps yet. Add a site below and it opens in its own window.",
+  "home.open": "Open",
+  "home.add": "Add a site",
+  "home.name": "Name",
+  "home.address": "Address",
+  "home.create": "Create and open",
+  "home.suggestions": "Or start with",
+  "home.error": "Could not do that: {error}",
+  "home.version": "Untab {version}, WebView2 {webview}"
+}

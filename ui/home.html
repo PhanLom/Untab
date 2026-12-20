@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Untab</title>
+  <link rel="stylesheet" href="home.css">
+</head>
+<body>
+  <main>
+    <section>
+      <h1 data-text="home.apps"></h1>
+      <p id="empty" data-text="home.empty" hidden></p>
+      <ul id="apps"></ul>
+    </section>
+    <section>
+      <h2 data-text="home.add"></h2>
+      <form id="create">
+        <label><span data-text="home.name"></span><input name="name" maxlength="80" required autocomplete="off"></label>
+        <label><span data-text="home.address"></span><input name="url" required autocomplete="off" spellcheck="false" placeholder="https://"></label>
+        <button data-text="home.create"></button>
+      </form>
+      <p id="error" role="alert" hidden></p>
+      <p class="suggestions"><span data-text="home.suggestions"></span> <span id="suggestions"></span></p>
+    </section>
+  </main>
+  <footer id="version"></footer>
+  <script src="i18n.js"></script>
+  <script src="home.js"></script>
+</body>
+</html>
