@@ -1,33 +1,119 @@
+<div align="center">
+
+<img src="assets/untab.svg" width="104" alt="Untab icon" />
+
 # Untab
 
-Turns websites into Windows apps.
+**Turn any website into a real Windows app.**
 
-Every app you create is a program of its own: its own `.exe` with the site's icon,
-Start menu and desktop shortcuts, taskbar button, logins, and an entry in
-*Settings > Apps > Installed apps*. Closing your browser never closes it.
+Its own program, icon, shortcuts and logins.<br />
+Close your browser with all its tabs: the app stays open.
 
-Built with Rust and WebView2, the browser engine that comes with Windows.
+[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-B8560A?style=for-the-badge)](https://github.com/PhanLom/Untab/releases/latest/download/Untab-Setup.exe)
 
-## Download
+[![Release](https://img.shields.io/github/v/release/PhanLom/Untab?display_name=release&style=flat-square&label=release&color=B8560A)](https://github.com/PhanLom/Untab/releases/latest)
+[![Build](https://img.shields.io/github/actions/workflow/status/PhanLom/Untab/build-and-release.yml?branch=main&style=flat-square&label=build)](https://github.com/PhanLom/Untab/actions/workflows/build-and-release.yml)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10_%7C_11-0078D6?style=flat-square)
+![Rust](https://img.shields.io/badge/Rust-WebView2-B7410E?style=flat-square&logo=rust&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-555?style=flat-square)](LICENSE)
 
-Get `Untab-Setup.exe` from the [latest release](https://github.com/PhanLom/Untab/releases/latest).
-It installs for the current user and needs no administrator rights.
+[Features](#-features) · [Install](#-install) · [Make it yours](#-make-it-yours) · [How it works](#-how-it-works) · [Build](#-build) · [Українською](README.uk.md)
 
-## Features
+</div>
 
-- **Title bar you can build yourself.** Press the pencil, click anything on the page
-  and it moves into the title bar: buttons keep working, text stays up to date. Add
-  back, forward, reload, start page and keep-on-top buttons, reorder everything,
-  and pick a color or follow the site's.
-- **Separate logins** for every app. Use *Add another account* for a second one.
-- **Runs in the tray** if you want, and can start with Windows.
-- **USB and serial devices** work where the site supports them (WebUSB, Web Serial, WebHID).
-- **Your own CSS and JavaScript** for each site.
-- **Open interface.** Every window is plain HTML you can edit without rebuilding.
+<br />
 
-## Where things are
+<p align="center">
+  <img src="docs/images/demo.gif" width="860" alt="Buttons and the track name are clicked on a music site and move into the window's title bar, where they keep working" />
+</p>
 
+<p align="center"><sub>Click something on the page and it moves into the title bar. The buttons keep working, the text stays up to date.</sub></p>
+
+## ✨ Features
+
+| | |
+|---|---|
+| 🪟 **A program, not a tab** | Every app has its own `.exe`, folder, taskbar button, Start menu entry and a line in *Installed apps* |
+| 🧩 **A title bar you build** | Pin buttons and text from the site, add back, reload or keep-on-top, reorder everything, follow the site's color |
+| 👥 **Several accounts** | Logins are separate in every app, so the same site can be open under two accounts |
+| 🎧 **Tray and autostart** | Keep music or chats running after you close the window, or start them with Windows |
+| 🔌 **USB and serial devices** | WebUSB, Web Serial and WebHID work, so browser-based hardware tools do too |
+| 🎨 **Your own CSS and JavaScript** | Change how any site looks and behaves |
+| 🪶 **Small** | The installer is under 1 MB. The engine is WebView2, which Windows already has |
+
+<table align="center">
+  <tr>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/manager-dark.png">
+        <img src="docs/images/manager-light.png" width="410" alt="Untab window with a grid of six apps">
+      </picture>
+      <br /><sub><b>All your apps in one place</b></sub>
+    </td>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png">
+        <img src="docs/images/settings-light.png" width="410" alt="Settings of an app: address, name, icon, what closing the window does">
+      </picture>
+      <br /><sub><b>Each with its own settings</b></sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><sub>The interface is real, the sites in the pictures are made up.</sub></p>
+
+## 📦 Install
+
+1. Download [**Untab-Setup.exe**](https://github.com/PhanLom/Untab/releases/latest/download/Untab-Setup.exe) and run it. No administrator rights needed.
+2. Press **Add app** and enter an address. Untab finds the name and icon.
+3. Press **Create app**. It opens, and it is in your Start menu.
+
+Prefer not to install? [untab.exe](https://github.com/PhanLom/Untab/releases/latest/download/untab.exe) runs on its own.
+
+> [!NOTE]
+> The files are not signed yet, so Windows may warn about an unknown publisher.
+
+To remove an app, use its menu in Untab or *Settings > Apps > Installed apps*. Its logins and data go with it.
+
+## 🎛 Make it yours
+
+| What | How |
+|---|---|
+| **Title bar** | Press the pencil in the app's window, click things on the page, drag them into order |
+| **One site** | Choose *Open folder* in the app's menu, then edit `custom.css` and `custom.js` |
+| **Untab itself** | *Preferences > Edit files* opens the HTML, CSS and JavaScript of every window. No rebuild, just reopen it |
+| **Language** | *Preferences > Add a language*, copy `en.json` to for example `uk.json` and translate it |
+
+## 🧭 How it works
+
+```mermaid
+flowchart LR
+    M["Untab<br/>manager"] -->|creates| A["Music.exe"]
+    M -->|creates| B["Mail.exe"]
+    M -->|creates| C["Router.exe"]
+
+    subgraph S["One shared engine"]
+        A
+        B
+    end
+    subgraph O["An engine of its own"]
+        C
+    end
+
+    S --- P1[("Music logins")]
+    S --- P2[("Mail logins")]
+    O --- P3[("Router logins")]
 ```
+
+- **No link to your browser.** An app is a separate program with a separate engine process. Nothing you do in Chrome or Edge affects it.
+- **Two kinds of isolation.** Apps can share one engine to save memory, or have their own. Logins are separate either way.
+- **Real clicks.** A button in the title bar counts as a click on the page itself. That is why it can open device pickers, which sites only allow after a click.
+- **Memory.** Untab itself is light, but a site needs as much memory as it would in a browser.
+
+<details>
+<summary><b>Where things are</b></summary>
+
+```text
 %LOCALAPPDATA%\Untab
 ├─ apps\<id>          one folder per app
 │  ├─ <Name>.exe
@@ -41,49 +127,42 @@ It installs for the current user and needs no administrator rights.
 └─ untab.log          errors and host names, never full addresses
 ```
 
-To translate Untab, choose *Preferences > Add a language*, copy `en.json` to for example
-`uk.json`, and change the texts. Set `"language"` to the name of the language.
+</details>
 
-## Build
+> [!TIP]
+> Some services, Google among them, may refuse to sign you in inside an embedded browser. Untab does not try to get around that.
+
+## 🛠 Build
 
 Needs Rust 1.92 or newer and the Visual Studio C++ Build Tools.
 
-```
+```powershell
 cargo build --release
 cargo test
 ```
 
-`cargo test -- --ignored --test-threads=1` also installs and removes a test app in your
-own Start menu, desktop and registry, and opens it in a real window.
+<details>
+<summary><b>Full test and installer</b></summary>
+
+This also installs a test app in your own Start menu, desktop and registry, opens it in a real window and removes it:
+
+```powershell
+cargo test -- --ignored --test-threads=1
+```
 
 The installer is made with [NSIS](https://nsis.sourceforge.io):
 
-```
+```powershell
 makensis -DVERSION=0.1.0 -DFILES=..\target\release installer\untab.nsi
 ```
 
-## Changes and releases
+</details>
 
-1. Make a branch from `main` and push it. GitHub Actions tests it on Windows, opens a
-   real app, and keeps the program and installer with the run for 7 days.
-2. If the run is green, merge the branch into `main`.
-3. The run on `main` publishes a release with `Untab-Setup.exe` and `untab.exe`.
-
-Changes to `*.md`, `docs/` and `LICENSE` alone do not start a build.
-
-The version is `major.minor` from `Cargo.toml` plus the number of the run. Text for
-*What's new* comes from the last paragraph of commit messages:
-
-```
-feat: follow the site's color
-
-Release-note: The title bar can match the color of the site.
-```
-
-## Code
+<details>
+<summary><b>Code map</b></summary>
 
 | File | Job |
-| --- | --- |
+|---|---|
 | `src/main.rs` | Decides whether this copy is the manager or an app |
 | `src/manager.rs` | The window that creates, changes and removes apps |
 | `src/app.rs` | The window of one app |
@@ -97,6 +176,24 @@ Release-note: The title bar can match the color of the site.
 | `tests/smoke.rs` | Installs, opens and removes an app for real |
 | `scripts/` | What to build, its version and release notes |
 
-## License
+</details>
 
-MIT
+## 🤝 Contributing
+
+Bug reports, ideas and translations are welcome in [Issues](https://github.com/PhanLom/Untab/issues).
+
+1. Branch from `main` and push. GitHub Actions tests it on Windows and opens a real app.
+2. When the run is green, merge into `main`.
+3. The run on `main` publishes a release. Changes to `*.md`, `docs/` and `LICENSE` alone do not start a build.
+
+The version is `major.minor` from `Cargo.toml` plus the number of the run. *What's new* comes from the last paragraph of commit messages:
+
+```text
+feat: follow the site's color
+
+Release-note: The title bar can match the color of the site.
+```
+
+## 📄 License
+
+[MIT](LICENSE) · Inspired by Spider for GNOME
