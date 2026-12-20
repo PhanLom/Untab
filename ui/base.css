@@ -1,0 +1,62 @@
+/* Colours and controls shared by every window. */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f3f2ef, #18191c);
+  --raised: light-dark(#ffffff, #222428);
+  --field: light-dark(#ffffff, #131417);
+  --line: light-dark(#d9d6cf, #34373d);
+  --hover: light-dark(#e6e3dc, #2c2f35);
+  --text: light-dark(#1d1e21, #e9e7e2);
+  --muted: light-dark(#66645f, #a3a19c);
+  --accent: light-dark(#b8560a, #ff9d42);
+  --on-accent: light-dark(#ffffff, #1d1206);
+  --danger: light-dark(#b3261e, #ff8f80);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+  cursor: default;
+}
+
+button, input, select { font: inherit; color: inherit; }
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+  white-space: nowrap;
+}
+button:hover { background: var(--hover); }
+button:disabled { opacity: .5; }
+button.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.primary:hover { filter: brightness(1.08); }
+button.danger { border-color: var(--danger); color: var(--danger); }
+button.plain { border-color: transparent; background: none; }
+button.plain:hover { background: var(--hover); }
+
+input:not([type]), input[type="text"], select {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--field);
+}
+input { user-select: text; }
+input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); flex: none; }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }

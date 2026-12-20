@@ -1,0 +1,125 @@
+name: Build and Release
+
+# Work happens in branches made from main. Every push is tested and built;
+# merging into main also publishes the files as a GitHub release.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  plan:
+    name: Decide what to do
+    # Pull requests from this repository were already built by their push.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork }}
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: bash scripts/ci-plan.sh
+
+  program:
+    name: Test and build
+    needs: plan
+    if: ${{ needs.plan.outputs.build == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set version
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash scripts/set-version.sh "$VERSION"
+      - name: Update Rust
+        run: rustup update stable --no-self-update
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: rust-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: rust-
+      - name: Tests
+        run: cargo test --locked --bin untab -- --include-ignored --test-threads=1
+      - name: Build
+        run: cargo build --release --locked
+      - name: Try it for real
+        env:
+          UNTAB_EXE: target/release/untab.exe
+        run: cargo test --locked --test smoke -- --ignored --nocapture
+      - uses: actions/upload-artifact@v6
+        with:
+          name: program
+          path: target/release/untab.exe
+          retention-days: 7
+
+  installer:
+    name: Build installer
+    needs: [plan, program]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          name: program
+          path: files
+      - name: Install NSIS
+        run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Build
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: makensis -DVERSION="$VERSION" -DFILES="$PWD/files" -DOUTPUT="$PWD/Untab-Setup.exe" installer/untab.nsi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: installer
+          path: Untab-Setup.exe
+          retention-days: 7
+
+  release:
+    name: Publish release
+    needs: [plan, program, installer]
+    if: ${{ needs.plan.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v7
+        with:
+          path: files
+          merge-multiple: true
+      - name: Release notes
+        shell: bash # stops on an error inside the pipe
+        env:
+          CURRENT_TAG: release-${{ github.run_number }}
+        run: bash scripts/release-notes.sh | tee notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: ncipollo/release-action@v1
+        with:
+          tag: release-${{ github.run_number }}
+          commit: ${{ github.sha }}
+          name: Untab ${{ needs.plan.outputs.version }}
+          bodyFile: notes.md
+          allowUpdates: true
+          artifactErrorsFailBuild: true
+          artifacts: files/Untab-Setup.exe,files/untab.exe
