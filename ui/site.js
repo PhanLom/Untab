@@ -3,6 +3,9 @@
 (() => {
   if (window.top !== window || window.__untab) return;
 
+  const css = window.__untabCss;
+  delete window.__untabCss;
+
   const post = (message) => window.ipc.postMessage(JSON.stringify(message));
   const CLICKABLE = 'button, a[href], input, select, summary, [role="button"], [role="tab"], [role="switch"]';
   const MAX_ICON = 16000;
@@ -89,7 +92,7 @@
     swallow(event);
     aim(event);
     const selector = target && selectorFor(target);
-    if (selector) post({ type: 'picked', item: { selector, button: target.matches(CLICKABLE) } });
+    if (selector) post({ type: 'picked', selector, button: target.matches(CLICKABLE) });
   };
   const cancel = (event) => {
     if (event.key === 'Escape') { swallow(event); post({ type: 'cancelled' }); }
@@ -136,7 +139,33 @@
     }),
   });
 
-  const ready = () => post({
+  // A constructed sheet works even where the site forbids inline styles.
+  const addStyles = () => {
+    if (!css?.trim() || document.adoptedStyleSheets.includes(addStyles.sheet)) return;
+    addStyles.sheet ||= new CSSStyleSheet();
+    addStyles.sheet.replaceSync(css);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, addStyles.sheet];
+  };
+  addStyles();
+
+  let lastColor = null;
+  const sendColor = () => {
+    const tag = [...document.querySelectorAll('meta[name="theme-color"]')]
+      .find((meta) => !meta.media || matchMedia(meta.media).matches);
+    const color = tag?.content ?? '';
+    if (color !== lastColor) post({ type: 'color', color: (lastColor = color) });
+  };
+
+  const ready = () => {
+    addStyles();
+    sendColor();
+    new MutationObserver(sendColor).observe(document.head, {
+      childList: true, subtree: true, attributeFilter: ['content', 'media'],
+    });
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', sendColor);
+    announce();
+  };
+  const announce = () => post({
     type: 'ready',
     capabilities: {
       usb: 'usb' in navigator,

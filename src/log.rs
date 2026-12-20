@@ -16,6 +16,6 @@ pub fn write(message: &str) {
 pub fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         write(&format!("panic: {info}"));
-        crate::platform::error_box(&format!("Untab crashed: {info}"));
+        crate::shell::error_box(&format!("Untab crashed: {info}"));
     }));
 }

@@ -1,0 +1,232 @@
+//! The manager: creates, changes and removes apps.
+
+use crate::{
+    assets,
+    config::{self, App, Draft, Engine, Settings},
+    fetch,
+    frame::{self, parse, send, BarCommand, Error, Frame, Input, Message, Options, Proxy},
+    icon::IconData,
+    install,
+    instance::{self, Request},
+    log, shell,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{fs, io};
+use windows::core::HSTRING;
+
+/// Not a valid app id, so it can never clash with one.
+pub const ID: &str = "Manager";
+
+#[derive(Deserialize)]
+#[serde(tag = "cmd", rename_all = "kebab-case")]
+enum Command {
+    Ready,
+    LookUp { ticket: u32, url: String },
+    Create { draft: Draft, icon: IconData },
+    Update { id: String, draft: Draft, icon: Option<IconData> },
+    /// For apps from the first test build, which had no icon.
+    SetIcon { id: String, icon: IconData },
+    Open { id: String },
+    OpenFolder { id: String },
+    Remove { id: String },
+    CustomizeInterface,
+    ResetInterface,
+    OpenLanguages,
+    SetLanguage { code: String },
+}
+
+fn describe(app: &App) -> Value {
+    json!({
+        "id": app.id,
+        "name": app.name,
+        "url": app.url,
+        "host": config::host_of(&app.url),
+        "shared": app.engine == Engine::Shared,
+        "engine": app.engine,
+        "close": app.close,
+        "links": app.links,
+        "desktop": app.desktop,
+        "autostart": app.autostart,
+        "build": app.build,
+        "hasIcon": app.dir().join("icon.ico").exists(),
+        "running": instance::is_running(&app.id),
+    })
+}
+
+fn state() -> Value {
+    json!({
+        "type": "state",
+        "apps": App::list().iter().map(describe).collect::<Vec<_>>(),
+        "languages": assets::languages(),
+        "language": Settings::load().language.unwrap_or_else(|| "en".into()),
+        "customized": assets::is_customized(),
+        "version": env!("CARGO_PKG_VERSION"),
+        "webview": wry::webview_version().unwrap_or_default(),
+    })
+}
+
+fn save_icon(app: &App, icon: &IconData) -> io::Result<()> {
+    let icon = icon.decode()?;
+    fs::write(app.dir().join("icon.png"), &icon.png)?;
+    fs::write(app.dir().join("icon.ico"), icon.ico())
+}
+
+fn create(draft: &Draft, icon: &IconData) -> io::Result<()> {
+    let app = App::create(draft)?;
+    let installed = save_icon(&app, icon).and_then(|()| install::install(&app.id));
+    match installed {
+        Ok(app) => launch(&app.id),
+        Err(error) => {
+            let _ = install::remove(&app.id);
+            Err(error)
+        }
+    }
+}
+
+fn update(id: &str, draft: &Draft, icon: Option<&IconData>) -> io::Result<()> {
+    let mut app = App::load(id)?;
+    app.apply(draft)?;
+    if let Some(icon) = icon {
+        save_icon(&app, icon)?;
+    }
+    App::update(id, |app| drop(app.apply(draft)))?;
+    install::install(id)?;
+    instance::send(id, Request::Reload);
+    Ok(())
+}
+
+fn launch(id: &str) -> io::Result<()> {
+    let app = App::load(id)?;
+    if app.exe.is_empty() || !app.exe_path().exists() {
+        install::install(id)?;
+    }
+    let app = App::load(id)?;
+    std::process::Command::new(app.exe_path()).current_dir(app.dir()).spawn().map(drop)
+}
+
+/// Runs in the background so that the window never freezes.
+fn job(proxy: &Proxy, name: &'static str, work: impl FnOnce() -> io::Result<()> + Send + 'static) {
+    let proxy = proxy.clone();
+    std::thread::spawn(move || {
+        let error = work().err().map(|error| {
+            log::write(&format!("manager: {error}"));
+            error.to_string()
+        });
+        let _ = proxy.send_event(Message::Job(json!({ "type": "done", "job": name, "error": error })));
+        let _ = proxy.send_event(Message::Job(state()));
+    });
+}
+
+/// Brings apps made by another build of Untab up to date.
+fn refresh_apps() -> io::Result<()> {
+    install::clean_up();
+    for app in App::list() {
+        if app.build != *install::BUILD && app.dir().join("icon.ico").exists() {
+            install::install(&app.id)?;
+        }
+    }
+    Ok(())
+}
+
+fn handle(command: Command, frame: &Frame, proxy: &Proxy) {
+    let show = || send(&frame.content, "untab.receive", &state());
+    match command {
+        Command::Ready => show(),
+        Command::LookUp { ticket, url } => {
+            let proxy = proxy.clone();
+            std::thread::spawn(move || {
+                let mut found = match config::normalize_url(&url) {
+                    Some(url) => fetch::look_up(&url),
+                    None => json!({ "invalid": true }),
+                };
+                found["type"] = "found".into();
+                found["ticket"] = ticket.into();
+                let _ = proxy.send_event(Message::Job(found));
+            });
+        }
+        Command::Create { draft, icon } => job(proxy, "create", move || create(&draft, &icon)),
+        Command::Update { id, draft, icon } => {
+            job(proxy, "update", move || update(&id, &draft, icon.as_ref()));
+        }
+        Command::SetIcon { id, icon } => job(proxy, "set-icon", move || {
+            save_icon(&App::load(&id)?, &icon)?;
+            install::install(&id).map(drop)
+        }),
+        Command::Open { id } => job(proxy, "open", move || launch(&id)),
+        Command::Remove { id } => job(proxy, "remove", move || install::remove(&id)),
+        Command::OpenFolder { id } => {
+            if let Ok(app) = App::load(&id) {
+                shell::open(&HSTRING::from(app.dir().as_path()));
+            }
+        }
+        Command::CustomizeInterface => {
+            if let Err(error) = assets::export() {
+                log::write(&format!("cannot copy the interface: {error}"));
+            }
+            shell::open(&HSTRING::from(config::data_dir().join("ui").as_path()));
+            show();
+        }
+        Command::ResetInterface => {
+            assets::reset();
+            let _ = frame.bar.reload();
+            let _ = frame.content.reload();
+        }
+        Command::OpenLanguages => {
+            let _ = assets::export();
+            shell::open(&HSTRING::from(config::data_dir().join("locales").as_path()));
+        }
+        Command::SetLanguage { code } => {
+            let _ = Settings { language: Some(code) }.save();
+            let _ = frame.bar.reload();
+            let _ = frame.content.reload();
+        }
+    }
+}
+
+pub fn run() -> Result<(), Error> {
+    log::write(&format!("manager {}", env!("CARGO_PKG_VERSION")));
+    let event_loop = frame::event_loop();
+    let proxy = event_loop.create_proxy();
+    let options = Options {
+        id: ID,
+        name: "Untab",
+        size: (920.0, 660.0),
+        geometry: None,
+        data_folder: config::data_dir().join("manager"),
+        profile: None,
+    };
+    let frame = Frame::new(&event_loop, options, |builder, proxy| {
+        frame::interface(builder, "manager.html", proxy, Message::Content)
+    })?;
+    frame.show();
+    job(&proxy, "refresh", refresh_apps);
+
+    frame::run(event_loop, &frame, |input| {
+        let message = match input {
+            Input::Close => return false,
+            Input::Message(message) => message,
+        };
+        match message {
+            Message::Bar(text) => {
+                if let Some(command) = parse::<BarCommand>(&text) {
+                    if matches!(command, BarCommand::Ready) {
+                        frame.tell_bar(json!({ "type": "state", "app": false, "name": "Untab" }));
+                    }
+                    return frame.command(&command);
+                }
+            }
+            Message::Content(text) => match serde_json::from_str(&text) {
+                Ok(command) => handle(command, &frame, &proxy),
+                Err(error) => log::write(&format!("manager: bad command: {error}")),
+            },
+            Message::Job(result) => send(&frame.content, "untab.receive", &result),
+            Message::Focused => send(&frame.content, "window.untab?.receive", &state()),
+            Message::Request(Request::Show) => frame.show(),
+            Message::Request(Request::Quit) => return false,
+            _ => {}
+        }
+        true
+    });
+    Ok(())
+}

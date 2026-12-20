@@ -1,7 +1,9 @@
-//! Serves the interface. Files in `ui\` and `locales\` next to untab.exe win;
-//! the copies built into the executable are the fallback.
+//! Serves the interface. A file of the same name in `%LOCALAPPDATA%\Untab`
+//! replaces the one built into the program.
 
-use std::{borrow::Cow, path::PathBuf};
+use crate::config::{self, App, Settings};
+use serde_json::{json, Value};
+use std::{borrow::Cow, collections::BTreeMap, fs, io};
 use wry::http::{Request, Response};
 
 macro_rules! built_in {
@@ -11,29 +13,88 @@ macro_rules! built_in {
 }
 
 const FILES: &[(&str, &[u8])] = built_in![
-    "ui/home.html",
-    "ui/home.css",
-    "ui/home.js",
+    "ui/base.css",
+    "ui/base.js",
+    "ui/manager.html",
+    "ui/manager.css",
+    "ui/manager.js",
     "ui/titlebar.html",
     "ui/titlebar.css",
     "ui/titlebar.js",
-    "ui/i18n.js",
     "ui/site.js",
     "locales/en.json",
 ];
 
 /// Only names from `FILES` are ever read, so a request cannot leave the folder.
-pub fn load(path: &str) -> Option<Cow<'static, [u8]>> {
+fn load(path: &str) -> Option<Cow<'static, [u8]>> {
     let (name, embedded) = FILES.iter().find(|(name, _)| *name == path)?;
-    let on_disk = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(PathBuf::from))
-        .and_then(|dir| std::fs::read(dir.join(name)).ok());
-    Some(on_disk.map_or(Cow::Borrowed(*embedded), Cow::Owned))
+    Some(fs::read(config::data_dir().join(name)).map_or(Cow::Borrowed(*embedded), Cow::Owned))
+}
+
+/// Copies the interface to disk for editing; existing files are kept.
+pub fn export() -> io::Result<()> {
+    for (name, bytes) in FILES {
+        let path = config::data_dir().join(name);
+        if !path.exists() {
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(path, bytes)?;
+        }
+    }
+    Ok(())
+}
+
+/// Goes back to the built-in interface. Added languages are kept.
+pub fn reset() {
+    for (name, _) in FILES {
+        let _ = fs::remove_file(config::data_dir().join(name));
+    }
+}
+
+pub fn is_customized() -> bool {
+    FILES.iter().any(|(name, _)| config::data_dir().join(name).exists())
 }
 
 pub fn site_script() -> String {
     String::from_utf8_lossy(&load("ui/site.js").unwrap_or_default()).into_owned()
+}
+
+type Texts = BTreeMap<String, String>;
+
+/// Every `locales\<code>.json`, with the name the language calls itself.
+pub fn languages() -> Vec<Value> {
+    let mut found = BTreeMap::from([("en".to_string(), "English".to_string())]);
+    for entry in fs::read_dir(config::data_dir().join("locales")).into_iter().flatten().flatten() {
+        let file = entry.file_name().to_string_lossy().into_owned();
+        let Some(code) = file.strip_suffix(".json") else { continue };
+        let texts = fs::read_to_string(entry.path())
+            .ok()
+            .and_then(|text| serde_json::from_str::<Texts>(&text).ok());
+        if let Some(texts) = texts {
+            let name = texts.get("language").cloned().unwrap_or_else(|| code.to_string());
+            found.insert(code.to_string(), name);
+        }
+    }
+    found.into_iter().map(|(code, name)| json!({ "code": code, "name": name })).collect()
+}
+
+/// Texts in the chosen language. Whatever it lacks stays in English.
+pub fn texts() -> Texts {
+    let built_in = FILES.iter().find(|(name, _)| *name == "locales/en.json").unwrap().1;
+    let mut texts: Texts = serde_json::from_slice(built_in).unwrap();
+    let language = Settings::load().language.unwrap_or_else(|| "en".into());
+    if language.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        let path = config::data_dir().join("locales").join(format!("{language}.json"));
+        let chosen = fs::read_to_string(path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Texts>(&text).ok());
+        texts.extend(chosen.unwrap_or_default());
+    }
+    texts
+}
+
+fn app_icon(path: &str) -> Option<Cow<'static, [u8]>> {
+    let id = path.strip_prefix("icons/")?.strip_suffix(".png")?;
+    fs::read(App::load(id).ok()?.dir().join("icon.png")).ok().map(Cow::Owned)
 }
 
 pub fn respond(request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
@@ -43,17 +104,49 @@ pub fn respond(request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
         Some("css") => "text/css; charset=utf-8",
         Some("js") => "text/javascript; charset=utf-8",
         Some("json") => "application/json; charset=utf-8",
+        Some("png") => "image/png",
         _ => "application/octet-stream",
     };
-    let (status, body) = match load(path) {
-        Some(body) => (200, body),
-        None => (404, Cow::Borrowed(&b"not found"[..])),
+    let body = match path {
+        "texts.json" => serde_json::to_vec(&texts()).ok().map(Cow::Owned),
+        _ => load(path).or_else(|| app_icon(path)),
     };
+    let status = if body.is_some() { 200 } else { 404 };
     Response::builder()
         .status(status)
         .header("Content-Type", mime)
         .header("Cache-Control", "no-store")
-        .header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:")
-        .body(body)
+        .header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'",
+        )
+        .body(body.unwrap_or_default())
         .unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A key used in the interface but missing from en.json would show up raw.
+    #[test]
+    fn every_text_exists() {
+        let texts: Texts = serde_json::from_slice(load("locales/en.json").unwrap().as_ref()).unwrap();
+        let mut checked = 0;
+        for (name, bytes) in FILES.iter().filter(|(name, _)| name.ends_with(".html") || name.ends_with(".js")) {
+            let source = std::str::from_utf8(bytes).unwrap();
+            for marker in ["data-text=\"", "data-label=\"", "data-hint=\"", "t('"] {
+                for (at, _) in source.match_indices(marker) {
+                    // Skips calls that merely end in "t", like closest('a').
+                    if source[..at].ends_with(|c: char| c.is_alphanumeric()) {
+                        continue;
+                    }
+                    let key = source[at + marker.len()..].split(['"', '\'']).next().unwrap();
+                    assert!(texts.contains_key(key), "{name}: {key}");
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 40, "{checked}");
+    }
 }

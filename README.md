@@ -1,42 +1,76 @@
 # Untab
 
-Turns websites into standalone Windows apps. Each app has its own window, its own
-process and its own logins, so closing your browser never closes it.
+Turns websites into Windows apps.
 
-**Status: early test build.** It exists to check that hardware tools (WebUSB, Web
-Serial) and sign-in work before the rest is built. No tray, shortcuts or installer yet.
+Every app you create is a program of its own: its own `.exe` with the site's icon,
+Start menu and desktop shortcuts, taskbar button, logins, and an entry in
+*Settings > Apps > Installed apps*. Closing your browser never closes it.
 
-## Use
+Built with Rust and WebView2, the browser engine that comes with Windows.
 
-1. Run `untab.exe` and add a site.
-2. Press **+** in the title bar, then click anything on the page to pin it there.
-   Pinned buttons click the real ones; pinned text stays up to date.
-3. Press **+** again and click a pinned item to remove it.
+## Features
 
-Open an app directly with `untab.exe --app <id>`, where the id is the name of its
-folder in `%LOCALAPPDATA%\Untab\apps`. Diagnostics go to `%LOCALAPPDATA%\Untab\untab.log`.
+- **Title bar you can build yourself.** Press the pencil, click anything on the page
+  and it moves into the title bar: buttons keep working, text stays up to date. Add
+  back, forward, reload, start page and keep-on-top buttons, reorder everything,
+  and pick a color or follow the site's.
+- **Separate logins** for every app. Use *Add another account* for a second one.
+- **Runs in the tray** if you want, and can start with Windows.
+- **USB and serial devices** work where the site supports them (WebUSB, Web Serial, WebHID).
+- **Your own CSS and JavaScript** for each site.
+- **Open interface.** Every window is plain HTML you can edit without rebuilding.
 
-## Change the interface
+## Where things are
 
-The interface is plain HTML, CSS and JavaScript. Edit the files in `ui` next to
-`untab.exe` and reopen the window. No rebuild needed.
+```
+%LOCALAPPDATA%\Untab
+├─ apps\<id>          one folder per app
+│  ├─ <Name>.exe
+│  ├─ app.json        settings and title bar
+│  ├─ custom.css      your changes to the site
+│  ├─ custom.js
+│  └─ profile         logins, if the app has its own engine
+├─ shared             logins of apps that share an engine
+├─ ui                 your copy of the interface, if you edit it
+├─ locales            your translations
+└─ untab.log          errors and host names, never full addresses
+```
 
-| File | What it is |
-| --- | --- |
-| `ui/titlebar.*` | Title bar of every window |
-| `ui/home.*` | Window with the list of apps |
-| `ui/site.js` | Script inside each site that mirrors pinned elements |
-| `locales/en.json` | All texts |
+To translate Untab, choose *Preferences > Add a language*, copy `en.json` to for example
+`uk.json`, and change the texts. Set `"language"` to the name of the language.
 
 ## Build
 
-Needs Rust 1.92+ and the Visual Studio C++ Build Tools.
+Needs Rust 1.92 or newer and the Visual Studio C++ Build Tools.
 
 ```
 cargo build --release
+cargo test
 ```
 
-The WebView2 Runtime comes with Windows 11 and current Windows 10.
+`cargo test -- --ignored` also installs and removes a test app in your own Start menu,
+desktop and registry.
+
+The installer is made with [NSIS](https://nsis.sourceforge.io):
+
+```
+makensis -DVERSION=0.1.0 -DFILES=..\target\release installer\untab.nsi
+```
+
+## Code
+
+| File | Job |
+| --- | --- |
+| `src/main.rs` | Decides whether this copy is the manager or an app |
+| `src/manager.rs` | The window that creates, changes and removes apps |
+| `src/app.rs` | The window of one app |
+| `src/frame.rs` | What both windows share: frame, title bar, fullscreen |
+| `src/install.rs` | Makes an app part of Windows, and removes it |
+| `src/exe.rs`, `src/icon.rs` | The program file with its own name and icon |
+| `src/shell.rs` | Shortcuts, registry, message boxes |
+| `src/fetch.rs`, `src/site.rs` | Finds a site's name and icon |
+| `src/instance.rs` | One window per app |
+| `ui/`, `locales/` | The interface |
 
 ## License
 

@@ -3,24 +3,48 @@
 <head>
   <meta charset="utf-8">
   <title>Title bar</title>
+  <link rel="stylesheet" href="base.css">
   <link rel="stylesheet" href="titlebar.css">
 </head>
 <body>
   <div id="resize-top"></div>
-  <!-- Move, remove or restyle anything here; titlebar.js only looks for ids. -->
-  <nav>
-    <button id="back" data-label="titlebar.back"><svg viewBox="0 0 16 16"><path d="M9.5 3.5 5 8l4.5 4.5"/></svg></button>
-    <button id="reload" data-label="titlebar.reload"><svg viewBox="0 0 16 16"><path d="M12.6 6A5 5 0 1 0 13 8.6M13 3v3.2H9.8"/></svg></button>
-  </nav>
-  <div id="title"></div>
-  <div id="items"></div>
-  <button id="edit" data-label="titlebar.edit"><svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg></button>
-  <div id="controls">
-    <button id="minimize" data-label="titlebar.minimize"><svg viewBox="0 0 16 16"><path d="M3.5 8.5h9"/></svg></button>
-    <button id="maximize" data-label="titlebar.maximize"><svg viewBox="0 0 16 16"><path d="M4 4h8v8H4z"/></svg></button>
-    <button id="close" data-label="titlebar.close"><svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
-  </div>
-  <script src="i18n.js"></script>
+  <header>
+    <div id="items"></div>
+    <button id="edit" data-label="bar.edit" hidden><svg viewBox="0 0 16 16"><path d="M10.5 3.5l2 2L6 12l-2.7.7L4 10z"/></svg></button>
+    <div id="controls">
+      <button id="minimize" data-label="bar.minimize"><svg viewBox="0 0 16 16"><path d="M3.5 8.5h9"/></svg></button>
+      <button id="maximize" data-label="bar.maximize"><svg viewBox="0 0 16 16"><path d="M4 4h8v8H4z"/></svg></button>
+      <button id="close" data-label="bar.close"><svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+    </div>
+  </header>
+  <section id="editor" hidden>
+    <div class="row">
+      <p data-text="editor.hint"></p>
+      <button id="done" class="primary" data-text="editor.done"></button>
+    </div>
+    <div class="row">
+      <span class="caption" data-text="editor.buttons"></span>
+      <span id="built-in"></span>
+      <span class="gap"></span>
+      <span class="caption" data-text="editor.color"></span>
+      <label class="check"><input type="checkbox" id="match"><span data-text="editor.match"></span></label>
+      <input type="color" id="color" data-label="editor.color">
+    </div>
+    <div class="row" id="selected" hidden>
+      <span class="caption" data-text="editor.selected"></span>
+      <input type="text" id="name" maxlength="60" data-label="editor.name">
+      <select id="show" data-label="editor.show">
+        <option value="auto" data-text="editor.show.auto"></option>
+        <option value="icon" data-text="editor.show.icon"></option>
+        <option value="text" data-text="editor.show.text"></option>
+        <option value="both" data-text="editor.show.both"></option>
+        <option value="hidden" data-text="editor.show.hidden"></option>
+      </select>
+      <button id="remove" class="danger" data-text="editor.remove"></button>
+    </div>
+    <p class="row" id="nothing-selected" data-text="editor.none"></p>
+  </section>
+  <script src="base.js"></script>
   <script src="titlebar.js"></script>
 </body>
 </html>

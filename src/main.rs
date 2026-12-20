@@ -3,27 +3,97 @@
 #[cfg(not(windows))]
 compile_error!("Untab targets Windows (WebView2).");
 
+mod app;
 mod assets;
 mod config;
+mod exe;
+mod fetch;
+mod frame;
+mod icon;
+mod install;
+mod instance;
 mod log;
-mod platform;
-mod window;
+mod manager;
+mod shell;
+mod site;
+
+use std::path::Path;
+
+/// Where the WebView2 Runtime can be downloaded from.
+const RUNTIME: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
+
+/// untab.exe is the manager. Its copy inside `apps\<id>` is that app.
+fn app_id() -> Option<String> {
+    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let folder = exe.parent()?;
+    let apps = config::apps_dir().canonicalize().ok()?;
+    (folder.parent()? == apps).then(|| folder.file_name()?.to_str().map(String::from))?
+}
+
+fn uninstall(id: &str) -> std::io::Result<()> {
+    let app = config::App::load(id)?;
+    let t = assets::texts();
+    let question = t["uninstall.question"].replace("{name}", &app.name);
+    if shell::confirm(&app.name, &question) {
+        // Windows will not delete the folder a program was started in.
+        let _ = std::env::set_current_dir(std::env::temp_dir());
+        install::remove(id)?;
+    }
+    Ok(())
+}
+
+fn remove_everything() {
+    instance::send(manager::ID, instance::Request::Quit);
+    for app in config::App::list() {
+        if let Err(error) = install::remove(&app.id) {
+            log::write(&format!("{}: {error}", app.id));
+        }
+    }
+    let _ = std::fs::remove_dir_all(config::data_dir());
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let has = |flag: &str| arguments.iter().any(|argument| argument == flag);
+    let id = app_id();
+
+    match (&id, arguments.first().map(String::as_str)) {
+        (Some(id), _) if has("--uninstall") => return Ok(uninstall(id)?),
+        // Both are for the installer.
+        (None, Some("--quit")) => {
+            instance::send(manager::ID, instance::Request::Quit);
+            return Ok(());
+        }
+        (None, Some("--remove-everything")) => {
+            remove_everything();
+            return Ok(());
+        }
+        _ => {}
+    }
+
+    let window = id.as_deref().unwrap_or(manager::ID);
+    let Some(_lock) = instance::lock(window) else {
+        instance::send(window, instance::Request::Show);
+        return Ok(());
+    };
+    if wry::webview_version().is_err() {
+        if shell::confirm("Untab", &assets::texts()["runtime.missing"]) {
+            shell::open(&RUNTIME.into());
+        }
+        return Ok(());
+    }
+    match id {
+        Some(id) => app::run(config::App::load(&id)?, has("--background")),
+        None => manager::run(),
+    }
+}
 
 fn main() {
     log::install_panic_hook();
-
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let mode = match args.as_slice() {
-        [] => window::Mode::Home,
-        [flag, id] if flag == "--app" => match config::App::load(id) {
-            Ok(app) => window::Mode::Site(app),
-            Err(error) => return platform::error_box(&format!("Cannot open \"{id}\": {error}")),
-        },
-        _ => return platform::error_box("Usage: untab.exe [--app <id>]"),
-    };
-
-    if let Err(error) = window::run(mode) {
-        log::write(&format!("fatal: {error}"));
-        platform::error_box(&format!("Untab could not start: {error}"));
+    if let Err(error) = run() {
+        let exe = std::env::current_exe().unwrap_or_default();
+        let name = exe.file_stem().unwrap_or(Path::new("Untab").as_os_str()).to_string_lossy();
+        log::write(&format!("{name}: {error}"));
+        shell::error_box(&format!("{name}: {error}"));
     }
 }

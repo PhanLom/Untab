@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Untab</title>
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="manager.css">
+</head>
+<body>
+  <header>
+    <h1 data-text="apps.title"></h1>
+    <button id="preferences-open" class="plain" data-text="apps.preferences"></button>
+    <button id="add" class="primary" data-text="apps.add"></button>
+  </header>
+
+  <main>
+    <p id="error" role="alert" hidden></p>
+    <ul id="apps"></ul>
+    <section id="empty" hidden>
+      <h2 data-text="apps.empty.title"></h2>
+      <p data-text="apps.empty.text"></p>
+      <p class="note" data-text="apps.suggestions"></p>
+      <div id="suggestions"></div>
+    </section>
+  </main>
+
+  <div id="menu" popover role="menu">
+    <button role="menuitem" id="menu-settings" data-text="apps.settings"></button>
+    <button role="menuitem" id="menu-another" data-text="apps.another"></button>
+    <button role="menuitem" id="menu-folder" data-text="apps.folder"></button>
+    <button role="menuitem" id="menu-remove" class="danger" data-text="apps.remove"></button>
+  </div>
+
+  <dialog id="form" aria-labelledby="form-title">
+    <form method="dialog" novalidate>
+      <h2 id="form-title"></h2>
+      <div class="identity">
+        <button type="button" id="icon" data-label="form.icon"><img id="icon-preview" alt=""></button>
+        <input type="file" id="icon-file" accept="image/*" hidden>
+        <div class="fields">
+          <label><span data-text="form.address"></span><input id="url" type="text" spellcheck="false" autocomplete="off" placeholder="example.com"></label>
+          <label><span data-text="form.name"></span><input id="name" type="text" maxlength="80" autocomplete="off"></label>
+          <p id="status" class="note" role="status"></p>
+        </div>
+      </div>
+      <div class="choices">
+        <fieldset>
+          <legend data-text="form.close"></legend>
+          <label><input type="radio" name="close" value="quit"><span data-text="form.close.quit"></span></label>
+          <label><input type="radio" name="close" value="tray"><span data-text="form.close.tray"></span></label>
+        </fieldset>
+        <fieldset>
+          <legend data-text="form.links"></legend>
+          <label><input type="radio" name="links" value="here"><span data-text="form.links.here"></span></label>
+          <label><input type="radio" name="links" value="browser"><span data-text="form.links.browser"></span></label>
+        </fieldset>
+      </div>
+      <fieldset id="engine">
+        <legend data-text="form.engine"></legend>
+        <label><input type="radio" name="engine" value="shared"><span data-text="form.engine.shared"></span></label>
+        <label><input type="radio" name="engine" value="own"><span data-text="form.engine.own"></span></label>
+        <p class="note" data-text="form.engine.note"></p>
+      </fieldset>
+      <div class="switches">
+        <label><input type="checkbox" id="desktop"><span data-text="form.desktop"></span></label>
+        <label><input type="checkbox" id="autostart"><span data-text="form.autostart"></span></label>
+      </div>
+      <p id="form-error" class="error" role="alert" hidden></p>
+      <footer>
+        <button type="button" data-close data-text="form.cancel"></button>
+        <button id="submit" class="primary"></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="remove" aria-labelledby="remove-title">
+    <h2 id="remove-title"></h2>
+    <p data-text="remove.text"></p>
+    <p id="remove-error" class="error" role="alert" hidden></p>
+    <footer>
+      <button data-close data-text="form.cancel" autofocus></button>
+      <button id="remove-confirm" class="danger"></button>
+    </footer>
+  </dialog>
+
+  <dialog id="preferences" aria-labelledby="preferences-title">
+    <h2 id="preferences-title" data-text="apps.preferences"></h2>
+    <div class="preference">
+      <label for="language" data-text="preferences.language"></label>
+      <select id="language"></select>
+      <button id="language-add" data-text="preferences.language.add"></button>
+    </div>
+    <div class="preference">
+      <div>
+        <span data-text="preferences.interface"></span>
+        <p class="note" data-text="preferences.interface.text"></p>
+      </div>
+      <button id="interface-reset" data-text="preferences.interface.reset"></button>
+      <button id="interface-edit" data-text="preferences.interface.edit"></button>
+    </div>
+    <footer>
+      <p id="version" class="note"></p>
+      <button data-close data-text="preferences.close"></button>
+    </footer>
+  </dialog>
+
+  <script src="base.js"></script>
+  <script src="manager.js"></script>
+</body>
+</html>
