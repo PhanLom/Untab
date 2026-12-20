@@ -132,7 +132,10 @@ fn refresh_apps() -> io::Result<()> {
 fn handle(command: Command, frame: &Frame, proxy: &Proxy) {
     let show = || send(&frame.content, "untab.receive", &state());
     match command {
-        Command::Ready => show(),
+        Command::Ready => {
+            log::write("manager ready");
+            show();
+        }
         Command::LookUp { ticket, url } => {
             let proxy = proxy.clone();
             std::thread::spawn(move || {

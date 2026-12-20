@@ -242,6 +242,7 @@ impl State<'_> {
             Message::Bar(text) => {
                 if let Some(command) = parse::<BarCommand>(&text) {
                     if matches!(command, BarCommand::Ready) {
+                        log::write(&format!("{}: title bar ready", self.app.id));
                         self.show_state(None);
                     }
                     if !self.frame.command(&command) {

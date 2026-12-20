@@ -8,6 +8,11 @@ Start menu and desktop shortcuts, taskbar button, logins, and an entry in
 
 Built with Rust and WebView2, the browser engine that comes with Windows.
 
+## Download
+
+Get `Untab-Setup.exe` from the [latest release](https://github.com/PhanLom/Untab/releases/latest).
+It installs for the current user and needs no administrator rights.
+
 ## Features
 
 - **Title bar you can build yourself.** Press the pencil, click anything on the page
@@ -48,13 +53,31 @@ cargo build --release
 cargo test
 ```
 
-`cargo test -- --ignored` also installs and removes a test app in your own Start menu,
-desktop and registry.
+`cargo test -- --ignored --test-threads=1` also installs and removes a test app in your
+own Start menu, desktop and registry, and opens it in a real window.
 
 The installer is made with [NSIS](https://nsis.sourceforge.io):
 
 ```
 makensis -DVERSION=0.1.0 -DFILES=..\target\release installer\untab.nsi
+```
+
+## Changes and releases
+
+1. Make a branch from `main` and push it. GitHub Actions tests it on Windows, opens a
+   real app, and keeps the program and installer with the run for 7 days.
+2. If the run is green, merge the branch into `main`.
+3. The run on `main` publishes a release with `Untab-Setup.exe` and `untab.exe`.
+
+Changes to `*.md`, `docs/` and `LICENSE` alone do not start a build.
+
+The version is `major.minor` from `Cargo.toml` plus the number of the run. Text for
+*What's new* comes from the last paragraph of commit messages:
+
+```
+feat: follow the site's color
+
+Release-note: The title bar can match the color of the site.
 ```
 
 ## Code
@@ -71,6 +94,8 @@ makensis -DVERSION=0.1.0 -DFILES=..\target\release installer\untab.nsi
 | `src/fetch.rs`, `src/site.rs` | Finds a site's name and icon |
 | `src/instance.rs` | One window per app |
 | `ui/`, `locales/` | The interface |
+| `tests/smoke.rs` | Installs, opens and removes an app for real |
+| `scripts/` | What to build, its version and release notes |
 
 ## License
 
