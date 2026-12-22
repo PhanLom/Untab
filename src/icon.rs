@@ -63,7 +63,7 @@ fn device_independent_bitmap(size: u32, rgba: &[u8]) -> Vec<u8> {
     dib
 }
 
-/// The 12 bytes that a .ico directory and an icon resource have in common.
+/// A directory entry without its last field, the position of the image.
 fn directory_entry(size: u32, image: &[u8]) -> Vec<u8> {
     let side = if size >= 256 { 0 } else { size as u8 };
     let mut entry = vec![side, side, 0, 0, 1, 0, 32, 0];
@@ -89,25 +89,6 @@ impl Icon {
         file.extend(self.images.iter().flat_map(|(_, image)| image));
         file
     }
-}
-
-/// Splits a .ico file into the group resource and its numbered images.
-pub fn to_resources(ico: &[u8]) -> Option<(Vec<u8>, Vec<(u16, &[u8])>)> {
-    let count = u16::from_le_bytes(ico.get(4..6)?.try_into().ok()?) as usize;
-    let mut group = directory_header(count);
-    let mut images = Vec::new();
-    for index in 0..count {
-        let entry = ico.get(6 + index * 16..22 + index * 16)?;
-        let number = |range: std::ops::Range<usize>| {
-            Some(u32::from_le_bytes(entry.get(range)?.try_into().ok()?) as usize)
-        };
-        let (length, offset) = (number(8..12)?, number(12..16)?);
-        let id = index as u16 + 1;
-        group.extend(&entry[..12]);
-        group.extend(id.to_le_bytes());
-        images.push((id, ico.get(offset..offset.checked_add(length)?)?));
-    }
-    (count > 0).then_some((group, images))
 }
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -176,14 +157,14 @@ pub mod tests {
     }
 
     #[test]
-    fn ico_round_trip() {
+    fn ico_file() {
         let icon = sample();
         let file = icon.ico();
-        let (group, images) = to_resources(&file).unwrap();
-        assert_eq!((group.len(), images.len()), (6 + 14 * 3, 3));
-        assert_eq!(images[0].1.len(), 40 + 16 * 16 * 4 + 16 * 4);
-        assert_eq!(images[2].1, icon.png);
-        assert!(to_resources(&file[..100]).is_none());
-        assert!(to_resources(include_bytes!("../assets/untab.ico")).is_some());
+        assert_eq!(file[..6], [0, 0, 1, 0, 3, 0]);
+        // Every directory entry points at its image; the last one is the PNG.
+        let number = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+        assert_eq!(number(6 + 8), 40 + 16 * 16 * 4 + 16 * 4);
+        assert_eq!(number(6 + 12), 6 + 16 * 3);
+        assert_eq!(file[number(6 + 32 + 12)..], icon.png);
     }
 }
