@@ -6,7 +6,6 @@ compile_error!("Untab targets Windows (WebView2).");
 mod app;
 mod assets;
 mod config;
-mod exe;
 mod fetch;
 mod frame;
 mod icon;

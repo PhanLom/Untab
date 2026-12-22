@@ -2,9 +2,7 @@
 
 use crate::{
     config::{self, App, Engine},
-    exe, instance,
-    log,
-    shell,
+    instance, log, shell,
 };
 use std::{
     fs, io,
@@ -65,7 +63,8 @@ fn install_shortcuts(app: &mut App) -> io::Result<()> {
     let old = std::mem::take(&mut app.shortcuts);
     for folder in &folders {
         let link = free_link(folder, &name, &old);
-        shell::create_shortcut(&link, &app.exe_path(), &app.id, &config::host_of(&app.url))?;
+        let (exe, icon) = (app.exe_path(), app.dir().join("icon.ico"));
+        shell::create_shortcut(&link, &exe, &icon, &app.id, &config::host_of(&app.url))?;
         app.shortcuts.push(link);
     }
     for link in old.iter().filter(|link| !app.shortcuts.contains(link)) {
@@ -79,17 +78,25 @@ fn install_shortcuts(app: &mut App) -> io::Result<()> {
 pub fn install(id: &str) -> io::Result<App> {
     let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
     let mut app = App::load(id)?;
-    let ico = fs::read(app.dir().join("icon.ico"))?;
+    let icon = app.dir().join("icon.ico");
+    if !icon.exists() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "the app has no icon"));
+    }
     let source = std::env::current_exe()?;
 
     let old_exe = (!app.exe.is_empty()).then(|| app.exe_path());
     app.exe = format!("{}.exe", config::file_name(&app.name));
     let target = app.exe_path();
-    let fresh = app.dir().join("new.tmp");
-    fs::copy(&source, &fresh)?;
-    exe::stamp(&fresh, &app.name, &ico)?;
-    discard(&target)?;
-    fs::rename(&fresh, &target)?;
+    // Byte for byte the same program as untab.exe. A copy with its own icon
+    // and name inside would be a file nobody has seen before, on every
+    // computer: antivirus software distrusts those, and changing the file
+    // breaks a signature. The icon comes from the shortcut and the window.
+    if fs::read(&target).ok() != Some(fs::read(&source)?) {
+        let fresh = app.dir().join("new.tmp");
+        fs::copy(&source, &fresh)?;
+        discard(&target)?;
+        fs::rename(&fresh, &target)?;
+    }
     if let Some(old) = old_exe.filter(|old| *old != target) {
         discard(&old)?;
     }
@@ -108,7 +115,7 @@ pub fn install(id: &str) -> io::Result<App> {
     }
 
     install_shortcuts(&mut app)?;
-    shell::register(id, &app.name, &target)?;
+    shell::register(id, &app.name, &target, &icon)?;
     shell::set_autostart(id, app.autostart.then_some(target.as_path()))?;
     shell::icons_changed();
 
@@ -226,13 +233,13 @@ mod tests {
         let app = install(&id).unwrap();
         let first_exe = app.exe_path();
         assert_eq!(app.exe, "Untab тест 1.exe");
-        assert!(first_exe.exists());
+        let program = fs::read(std::env::current_exe().unwrap()).unwrap();
+        assert!(fs::read(&first_exe).unwrap() == program, "the copy must stay unmodified");
         assert_eq!(app.shortcuts.len(), 2);
         assert!(app.shortcuts[0].ends_with("Untab тест 1 (2).lnk"));
         assert!(app.shortcuts.iter().all(|link| link.exists()));
         assert_eq!(app.build, *BUILD);
         if let Some(copy) = std::env::var_os("UNTAB_TEST_OUTPUT") {
-            fs::copy(&first_exe, Path::new(&copy).join("stamped.exe")).unwrap();
             fs::copy(&app.shortcuts[0], Path::new(&copy).join("shortcut.lnk")).unwrap();
         }
         // Repeating changes nothing.

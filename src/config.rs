@@ -1,7 +1,7 @@
 //! App definitions on disk. Everything that belongs to an app sits in one
 //! folder, `%LOCALAPPDATA%\Untab\apps\<id>`:
 //!
-//! - `<Name>.exe`   the program itself, with the site's icon and name
+//! - `<Name>.exe`   the program itself, an exact copy of untab.exe
 //! - `app.json`     the settings below
 //! - `icon.ico`, `icon.png`
 //! - `custom.css`, `custom.js`   optional changes to the site

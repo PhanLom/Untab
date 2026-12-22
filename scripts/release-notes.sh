@@ -6,7 +6,8 @@
 #
 #   Release-note: The title bar can match the color of the site.
 #
-# Without any such line it lists the commits instead.
+# Without any such line it lists the commits instead. With BRANCH set, the text
+# starts by saying that this is a test build of that branch.
 set -euo pipefail
 
 previous=$(git tag --merged HEAD --list 'release-*' --sort=-version:refname \
@@ -17,6 +18,13 @@ notes=$(git log --reverse --format='%(trailers:key=Release-note,valueonly,unfold
   | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | awk 'NF && !seen[tolower($0)]++ { print "- " $0 }')
 if [ -z "$notes" ]; then
   notes=$(git log --reverse --no-merges --format='- %s' "$range")
+fi
+
+if [ -n "${BRANCH:-}" ]; then
+  echo "> [!WARNING]"
+  echo "> **Test build** of the branch \`$BRANCH\`, commit $(git rev-parse HEAD)."
+  echo "> It may be broken. [Get the latest release](https://github.com/PhanLom/Untab/releases/latest) instead, unless you want to try this change."
+  echo
 fi
 
 echo "## What's new"

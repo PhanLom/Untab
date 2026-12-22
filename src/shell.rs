@@ -99,12 +99,18 @@ pub fn start_menu() -> io::Result<PathBuf> {
     known_folder(&FOLDERID_Programs)
 }
 
-pub fn create_shortcut(link: &Path, target: &Path, id: &str, description: &str) -> io::Result<()> {
+pub fn create_shortcut(
+    link: &Path,
+    target: &Path,
+    icon: &Path,
+    id: &str,
+    description: &str,
+) -> io::Result<()> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let shortcut: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         shortcut.SetPath(&HSTRING::from(target))?;
-        shortcut.SetIconLocation(&HSTRING::from(target), 0)?;
+        shortcut.SetIconLocation(&HSTRING::from(icon), 0)?;
         shortcut.SetDescription(&HSTRING::from(description))?;
         if let Some(folder) = target.parent() {
             shortcut.SetWorkingDirectory(&HSTRING::from(folder))?;
@@ -159,12 +165,12 @@ fn set_number(key: &str, name: &str, value: u32) -> io::Result<()> {
 }
 
 /// Adds the app to Settings > Apps > Installed apps.
-pub fn register(id: &str, name: &str, exe: &Path) -> io::Result<()> {
+pub fn register(id: &str, name: &str, exe: &Path, icon: &Path) -> io::Result<()> {
     let key = format!(r"{UNINSTALL}\{}", identity(id));
     let path = exe.display();
     let folder = exe.parent().unwrap_or(exe).display();
     set_text(&key, "DisplayName", name)?;
-    set_text(&key, "DisplayIcon", &format!("{path},0"))?;
+    set_text(&key, "DisplayIcon", &icon.display().to_string())?;
     set_text(&key, "DisplayVersion", env!("CARGO_PKG_VERSION"))?;
     set_text(&key, "Publisher", "Untab")?;
     set_text(&key, "InstallLocation", &folder.to_string())?;

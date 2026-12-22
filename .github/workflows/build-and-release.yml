@@ -1,7 +1,8 @@
 name: Build and Release
 
-# Work happens in branches made from main. Every push is tested and built;
-# merging into main also publishes the files as a GitHub release.
+# Work happens in branches made from main. Every push is tested, built and
+# published as a test build that names its branch. Merging into main publishes
+# the release and removes the test builds of merged branches.
 on:
   push:
     branches: ["**"]
@@ -25,6 +26,8 @@ jobs:
       build: ${{ steps.plan.outputs.build }}
       publish: ${{ steps.plan.outputs.publish }}
       version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      title: ${{ steps.plan.outputs.title }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -70,7 +73,7 @@ jobs:
         with:
           name: program
           path: target/release/untab.exe
-          retention-days: 7
+          retention-days: 1
 
   installer:
     name: Build installer
@@ -92,12 +95,27 @@ jobs:
         with:
           name: installer
           path: Untab-Setup.exe
-          retention-days: 7
+          retention-days: 1
+
+  scan:
+    name: Virus scan
+    needs: [program, installer]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          path: files
+          merge-multiple: true
+      - name: Microsoft Defender
+        shell: pwsh
+        run: scripts/virus-scan.ps1 files/untab.exe files/Untab-Setup.exe
 
   release:
-    name: Publish release
-    needs: [plan, program, installer]
-    if: ${{ needs.plan.outputs.publish == 'true' }}
+    name: Publish
+    needs: [plan, program, installer, scan]
+    if: ${{ needs.plan.outputs.publish != 'none' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -112,14 +130,43 @@ jobs:
       - name: Release notes
         shell: bash # stops on an error inside the pipe
         env:
-          CURRENT_TAG: release-${{ github.run_number }}
+          CURRENT_TAG: ${{ needs.plan.outputs.tag }}
+          BRANCH: ${{ needs.plan.outputs.publish == 'test' && github.ref_name || '' }}
         run: bash scripts/release-notes.sh | tee notes.md >> "$GITHUB_STEP_SUMMARY"
       - uses: ncipollo/release-action@v1
         with:
-          tag: release-${{ github.run_number }}
+          tag: ${{ needs.plan.outputs.tag }}
           commit: ${{ github.sha }}
-          name: Untab ${{ needs.plan.outputs.version }}
+          name: ${{ needs.plan.outputs.title }}
           bodyFile: notes.md
+          prerelease: ${{ needs.plan.outputs.publish == 'test' }}
+          makeLatest: ${{ needs.plan.outputs.publish == 'release' }}
           allowUpdates: true
           artifactErrorsFailBuild: true
           artifacts: files/Untab-Setup.exe,files/untab.exe
+      - name: Remove outdated test builds
+        env:
+          CURRENT_TAG: ${{ needs.plan.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/clean-test-builds.sh
+
+  clean:
+    name: Delete artifacts
+    needs: [plan, program, installer, scan, release]
+    # Runs after failures too. A fork's token may not delete anything; there
+    # the files expire after a day.
+    if: ${{ always() && needs.plan.outputs.build == 'true' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARTIFACTS: repos/${{ github.repository }}/actions/artifacts
+        run: |
+          gh api --paginate "$RUN/artifacts" --jq '.artifacts[] | "\(.id) \(.name)"' |
+            while read -r id name; do
+              gh api --method DELETE "$ARTIFACTS/$id"
+              echo "deleted $name"
+            done
