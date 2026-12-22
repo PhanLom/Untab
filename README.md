@@ -65,7 +65,7 @@ Close your browser with all its tabs: the app stays open.
 
 ## 📦 Install
 
-1. Download [**Untab-Setup.exe**](https://github.com/PhanLom/Untab/releases/latest/download/Untab-Setup.exe) and run it. No administrator rights needed.
+1. Download [**Untab-Setup.exe**](https://github.com/PhanLom/Untab/releases/latest/download/Untab-Setup.exe) and run it. It asks for the language, shortcuts and folder. No administrator rights needed.
 2. Press **Add app** and enter an address. Untab finds the name and icon.
 3. Press **Create app**. It opens, and it is in your Start menu.
 
