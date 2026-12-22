@@ -10,6 +10,7 @@ use std::{
     cell::{Cell, RefCell},
     path::PathBuf,
     rc::Rc,
+    time::{Duration, Instant},
 };
 use tao::{
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
@@ -17,14 +18,24 @@ use tao::{
     event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy},
     platform::{
         run_return::EventLoopExtRunReturn,
-        windows::{EventLoopBuilderExtWindows, IconExtWindows, WindowBuilderExtWindows},
+        windows::{
+            EventLoopBuilderExtWindows, IconExtWindows, WindowBuilderExtWindows, WindowExtWindows,
+        },
     },
     window::{Fullscreen, Icon, ResizeDirection, Theme, Window, WindowBuilder},
 };
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, ContainsFullScreenElementChangedEventHandler,
+    Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+    },
+    ProcessFailedEventHandler,
 };
-use windows::core::{w, BOOL, HSTRING};
+use windows::{
+    core::{w, BOOL, HSTRING},
+    Win32::{Foundation::HWND, UI::WindowsAndMessaging::{IsIconic, IsZoomed}},
+};
 use wry::{
     Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows,
 };
@@ -47,12 +58,22 @@ pub enum Message {
     Title(String),
     NewWindow(String),
     Fullscreen(bool),
+    Crashed(Crash),
     Request(Request),
     TrayOpen,
     TrayQuit,
     /// Result of a background job.
     Job(Value),
     Focused,
+}
+
+/// Which part of the browser stopped working.
+#[derive(Clone, Copy)]
+pub enum Crash {
+    /// Everything, in every app that shares the engine.
+    Engine,
+    Page,
+    Bar,
 }
 
 pub type Proxy = EventLoopProxy<Message>;
@@ -76,6 +97,9 @@ pub struct Frame {
     panel: Cell<bool>,
     fullscreen: Cell<bool>,
     maximized: Cell<bool>,
+    /// Size and place of the window while it is neither maximized nor minimized.
+    normal: Cell<Option<Geometry>>,
+    page_crashes: RefCell<Vec<Instant>>,
     _context: WebContext,
 }
 
@@ -138,6 +162,26 @@ pub fn interface<'a>(
         .with_hotkeys_zoom(false)
         .with_default_context_menus(false)
         .with_browser_accelerator_keys(false)
+}
+
+fn watch_crashes(webview: &WebView, proxy: &Proxy, part: Crash) -> Result<(), Error> {
+    let proxy = proxy.clone();
+    let handler = ProcessFailedEventHandler::create(Box::new(move |_, details| {
+        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+        if let Some(details) = details {
+            unsafe { details.ProcessFailedKind(&mut kind)? };
+        }
+        // The engine replaces its other helper processes by itself.
+        let crash = match kind {
+            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => Crash::Engine,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => part,
+            _ => return Ok(()),
+        };
+        let _ = proxy.send_event(Message::Crashed(crash));
+        Ok(())
+    }));
+    unsafe { webview.webview().add_ProcessFailed(&handler, &mut 0)? };
+    Ok(())
 }
 
 fn background(theme: Theme) -> (u8, u8, u8, u8) {
@@ -209,6 +253,9 @@ impl Frame {
             content.webview().add_ContainsFullScreenElementChanged(&fullscreen, &mut 0)?;
         }
 
+        watch_crashes(&content, &proxy, Crash::Page)?;
+        watch_crashes(&bar, &proxy, Crash::Bar)?;
+
         let frame = Frame {
             window,
             bar,
@@ -216,8 +263,11 @@ impl Frame {
             panel: Cell::new(false),
             fullscreen: Cell::new(false),
             maximized: Cell::new(false),
+            normal: Cell::new(None),
+            page_crashes: RefCell::default(),
             _context: context,
         };
+        frame.remember_place();
         if options.geometry.is_some_and(|geometry| geometry.maximized) {
             frame.window.set_maximized(true);
         }
@@ -320,22 +370,42 @@ impl Frame {
         let _ = call.map_err(report);
     }
 
-    /// `previous` supplies the size to return to from a maximized window.
-    pub fn geometry(&self, previous: Option<Geometry>) -> Option<Geometry> {
-        if self.window.is_minimized() || self.fullscreen.get() {
-            return previous;
+    /// Called on every move and resize. Asks Windows for the current state,
+    /// because tao may learn about it only after the event.
+    fn remember_place(&self) {
+        let window = HWND(self.window.hwnd() as _);
+        let special = unsafe { IsZoomed(window).as_bool() || IsIconic(window).as_bool() };
+        let Ok(position) = self.window.outer_position() else { return };
+        let size = self.window.inner_size();
+        if special || self.fullscreen.get() || size.width == 0 || size.height == 0 {
+            return;
         }
-        if self.window.is_maximized() {
-            return previous.map(|geometry| Geometry { maximized: true, ..geometry });
-        }
-        let (size, position) = (self.window.inner_size(), self.window.outer_position().ok()?);
-        (size.width > 0).then_some(Geometry {
+        self.normal.set(Some(Geometry {
             width: size.width,
             height: size.height,
             x: position.x,
             y: position.y,
             maximized: false,
-        })
+        }));
+    }
+
+    pub fn geometry(&self) -> Option<Geometry> {
+        let maximized = self.maximized.get();
+        self.normal.get().map(|geometry| Geometry { maximized, ..geometry })
+    }
+
+    /// Loads a crashed page again, unless it keeps crashing.
+    fn revive_page(&self) {
+        let mut crashes = self.page_crashes.borrow_mut();
+        crashes.retain(|time| time.elapsed() < Duration::from_secs(60));
+        crashes.push(Instant::now());
+        log::write(&format!("page crashed ({})", crashes.len()));
+        if crashes.len() <= 3 {
+            let _ = self.content.reload();
+        } else {
+            let title = &assets::texts()["crash.page"];
+            self.tell_bar(json!({ "type": "title", "title": title }));
+        }
     }
 }
 
@@ -344,12 +414,19 @@ pub enum Input {
     Close,
 }
 
+pub enum Outcome {
+    Closed,
+    /// The engine died and took the webviews with it; only a new process helps.
+    Restart { hidden: bool },
+}
+
 /// Runs until `handle` returns `false`.
 pub fn run(
     mut event_loop: EventLoop<Message>,
     frame: &Frame,
     mut handle: impl FnMut(Input) -> bool,
-) {
+) -> Outcome {
+    let mut outcome = Outcome::Closed;
     event_loop.run_return(|event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         let keep_open = match event {
@@ -358,9 +435,11 @@ pub fn run(
                 WindowEvent::Focused(true) => handle(Input::Message(Message::Focused)),
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                     frame.layout();
+                    frame.remember_place();
                     true
                 }
                 WindowEvent::Moved(_) => {
+                    frame.remember_place();
                     // Keeps device pickers and menus attached to the window.
                     for webview in [&frame.content, &frame.bar] {
                         let _ = unsafe { webview.controller().NotifyParentWindowPositionChanged() };
@@ -373,6 +452,22 @@ pub fn run(
                 frame.set_fullscreen(fullscreen);
                 true
             }
+            Event::UserEvent(Message::Crashed(crash)) => match crash {
+                Crash::Engine => {
+                    log::write("the browser engine crashed");
+                    outcome = Outcome::Restart { hidden: !frame.window.is_visible() };
+                    handle(Input::Message(Message::Request(Request::Quit)));
+                    false
+                }
+                Crash::Page => {
+                    frame.revive_page();
+                    true
+                }
+                Crash::Bar => {
+                    let _ = frame.bar.reload();
+                    true
+                }
+            },
             Event::UserEvent(message) => handle(Input::Message(message)),
             _ => true,
         };
@@ -380,4 +475,5 @@ pub fn run(
             *control_flow = ControlFlow::Exit;
         }
     });
+    outcome
 }

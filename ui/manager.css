@@ -7,6 +7,9 @@ p { margin: 0; }
 .error, #error { color: var(--danger); }
 #error { margin-bottom: 14px; }
 
+#update { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; padding: 8px 8px 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+#update p { flex: 1; }
+
 /* App tiles */
 #apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 #apps li { position: relative; }

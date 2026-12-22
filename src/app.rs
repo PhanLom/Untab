@@ -3,7 +3,7 @@
 use crate::{
     assets,
     config::{self, App, Close, Engine, Item, Kind, Links},
-    frame::{self, parse, send, BarCommand, Error, Frame, Input, Message, Options},
+    frame::{self, parse, send, BarCommand, Error, Frame, Input, Message, Options, Outcome},
     instance::Request,
     log, shell,
 };
@@ -218,7 +218,7 @@ impl State<'_> {
         if self.editing {
             self.set_editing(false);
         }
-        self.app.geometry = self.frame.geometry(self.app.geometry);
+        self.app.geometry = self.frame.geometry().or(self.app.geometry);
         self.save();
         if self.tray.is_some() {
             self.frame.hide();
@@ -273,7 +273,7 @@ impl State<'_> {
                 self.tray = None;
                 return self.close();
             }
-            Message::Fullscreen(_) | Message::Job(_) | Message::Focused => {}
+            Message::Fullscreen(_) | Message::Crashed(_) | Message::Job(_) | Message::Focused => {}
         }
         true
     }
@@ -302,7 +302,7 @@ fn connect_tray(event_loop: &EventLoop<Message>) {
     }));
 }
 
-pub fn run(app: App, background: bool) -> Result<(), Error> {
+pub fn run(app: App, background: bool) -> Result<Outcome, Error> {
     log::write(&format!(
         "start {} in {}, WebView2 {}",
         app.id,
@@ -352,6 +352,7 @@ pub fn run(app: App, background: bool) -> Result<(), Error> {
                 NewWindowResponse::Deny
             })
             .with_default_context_menus(true)
+            .with_hotkeys_zoom(true)
             .with_devtools(true)
     })?;
     frame.window.set_always_on_top(app.on_top);
@@ -365,11 +366,10 @@ pub fn run(app: App, background: bool) -> Result<(), Error> {
     if !(background && state.tray.is_some()) {
         frame.show();
     }
-    frame::run(event_loop, &frame, |input| match input {
+    Ok(frame::run(event_loop, &frame, |input| match input {
         Input::Close => state.close(),
         Input::Message(message) => state.handle(message),
-    });
-    Ok(())
+    }))
 }
 
 fn icon_from(app: &App) -> Result<Icon, Error> {

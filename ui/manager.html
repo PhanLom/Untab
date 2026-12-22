@@ -14,6 +14,11 @@
   </header>
 
   <main>
+    <section id="update" hidden>
+      <p id="update-text"></p>
+      <button id="update-notes" class="plain" data-text="update.notes"></button>
+      <button id="update-install" class="primary"></button>
+    </section>
     <p id="error" role="alert" hidden></p>
     <ul id="apps"></ul>
     <section id="empty" hidden>
@@ -89,6 +94,10 @@
       <label for="language" data-text="preferences.language"></label>
       <select id="language"></select>
       <button id="language-add" data-text="preferences.language.add"></button>
+    </div>
+    <div class="preference">
+      <label for="updates" data-text="preferences.updates"></label>
+      <input type="checkbox" id="updates">
     </div>
     <div class="preference">
       <div>

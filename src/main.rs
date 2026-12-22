@@ -16,8 +16,10 @@ mod log;
 mod manager;
 mod shell;
 mod site;
+mod update;
 
-use std::path::Path;
+use frame::Outcome;
+use std::{path::Path, process::Command, time::{Duration, SystemTime, UNIX_EPOCH}};
 
 /// Where the WebView2 Runtime can be downloaded from.
 const RUNTIME: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
@@ -72,7 +74,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let window = id.as_deref().unwrap_or(manager::ID);
-    let Some(_lock) = instance::lock(window) else {
+    let Some(lock) = instance::lock(window) else {
         instance::send(window, instance::Request::Show);
         return Ok(());
     };
@@ -82,10 +84,34 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    match id {
-        Some(id) => app::run(config::App::load(&id)?, has("--background")),
-        None => manager::run(),
+    let outcome = match id {
+        Some(id) => app::run(config::App::load(&id)?, has("--background"))?,
+        None => manager::run()?,
+    };
+    drop(lock);
+    if let Outcome::Restart { hidden } = outcome {
+        restart(hidden)?;
     }
+    Ok(())
+}
+
+/// Replaces a process whose browser engine died. Gives up if that happened
+/// moments ago as well, or it could go on forever.
+fn restart(hidden: bool) -> Result<(), Box<dyn std::error::Error>> {
+    const LAST: &str = "UNTAB_LAST_RESTART";
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let last: u64 = std::env::var(LAST).ok().and_then(|time| time.parse().ok()).unwrap_or(0);
+    if now.saturating_sub(last) < 60 {
+        return Err(assets::texts()["crash.engine"].clone().into());
+    }
+    // The dying engine needs a moment to let go of its files.
+    std::thread::sleep(Duration::from_millis(700));
+    log::write("restarting after an engine crash");
+    Command::new(std::env::current_exe()?)
+        .args(hidden.then_some("--background"))
+        .env(LAST, now.to_string())
+        .spawn()?;
+    Ok(())
 }
 
 fn main() {

@@ -4,7 +4,7 @@
 use windows::{
     core::{w, HSTRING, PCWSTR},
     Win32::{
-        Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, WPARAM},
+        Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, WPARAM},
         System::Threading::CreateMutexW,
         UI::WindowsAndMessaging::{
             AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId, PostMessageW,
@@ -60,15 +60,23 @@ pub fn decode(raw: *const std::ffi::c_void) -> Option<Request> {
         .find(|request| *request as usize == raw.wParam.0)
 }
 
-/// Held for as long as the process lives.
-pub struct Lock(#[allow(dead_code)] HANDLE);
+/// Released when dropped, so that a restarted app can take it over.
+pub struct Lock(HANDLE);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
 
 /// `None` when another process already runs this app.
 pub fn lock(id: &str) -> Option<Lock> {
     unsafe {
         let name = HSTRING::from(format!(r"Local\{}", window_class(id)));
         let handle = CreateMutexW(None, false, &name).ok()?;
-        (GetLastError() != ERROR_ALREADY_EXISTS).then_some(Lock(handle))
+        let exists = GetLastError() == ERROR_ALREADY_EXISTS;
+        let lock = Lock(handle);
+        (!exists).then_some(lock)
     }
 }
 
@@ -82,6 +90,8 @@ mod tests {
         assert!(first.is_some());
         assert!(lock("test").is_none());
         assert!(lock("test-2").is_some());
+        drop(first);
+        assert!(lock("test").is_some());
         assert!(!is_running("test") && !send("test", Request::Show));
     }
 }
