@@ -317,10 +317,19 @@ impl App {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// `None` follows Windows.
     pub language: Option<String>,
+    /// Look for new versions when the manager opens.
+    pub updates: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings { language: None, updates: true }
+    }
 }
 
 impl Settings {

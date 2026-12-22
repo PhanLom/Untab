@@ -75,12 +75,22 @@
 
   "preferences.language": "Language",
   "preferences.language.add": "Add a language",
+  "preferences.updates": "Check for new versions when Untab opens",
   "preferences.interface": "Interface files",
   "preferences.interface.text": "HTML, CSS and JavaScript of every window. Reopen a window to see your changes.",
   "preferences.interface.edit": "Edit files",
   "preferences.interface.reset": "Restore original",
   "preferences.version": "Untab {version}, WebView2 {webview}",
   "preferences.close": "Close",
+
+  "update.available": "Untab {version} is available.",
+  "update.notes": "What's new",
+  "update.install": "Update",
+  "update.installing": "Updating…",
+  "update.download": "Open download page",
+
+  "crash.page": "This page keeps crashing",
+  "crash.engine": "The browser engine crashed twice in a row. Try opening the app again.",
 
   "error.failed": "That did not work: {error}",
   "error.icon": "This file is not an image Untab can read.",

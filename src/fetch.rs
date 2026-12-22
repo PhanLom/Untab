@@ -29,15 +29,15 @@ impl Drop for Handle {
     }
 }
 
-struct Response {
+pub struct Response {
     /// Address after redirects.
     url: String,
     mime: String,
-    body: Vec<u8>,
+    pub body: Vec<u8>,
 }
 
 /// Downloads at most `limit` bytes; anything larger is cut off there.
-fn get(url: &str, limit: usize) -> Result<Response> {
+pub fn get(url: &str, limit: usize) -> Result<Response> {
     let wide: Vec<u16> = url.encode_utf16().collect();
     let mut parts = URL_COMPONENTS {
         dwStructSize: size_of::<URL_COMPONENTS>() as u32,

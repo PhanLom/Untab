@@ -4,6 +4,7 @@
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 
 !ifndef VERSION
   !define VERSION "0.0.0"
@@ -56,7 +57,15 @@ Section
   ; and keep running; the new version refreshes them when it starts.
   ${If} ${FileExists} "$INSTDIR\untab.exe"
     ExecWait '"$INSTDIR\untab.exe" --quit'
-    Sleep 1000
+    ; A program can be deleted only after it has closed.
+    ${For} $1 1 40
+      Sleep 250
+      ClearErrors
+      Delete "$INSTDIR\untab.exe"
+      ${IfNot} ${Errors}
+        ${Break}
+      ${EndIf}
+    ${Next}
   ${EndIf}
   SetOutPath "$INSTDIR"
   File "${FILES}\untab.exe"
@@ -75,6 +84,14 @@ Section
   WriteRegStr HKCU "${UNINSTALL}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
   WriteRegDWORD HKCU "${UNINSTALL}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL}" "NoRepair" 1
+
+  ; An update started from Untab opens it again.
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/RELAUNCH" $1
+  ${IfNot} ${Errors}
+    Exec '"$INSTDIR\untab.exe"'
+  ${EndIf}
 SectionEnd
 
 Section "Uninstall"

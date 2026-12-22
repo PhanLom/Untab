@@ -157,6 +157,7 @@ function showState(next) {
   $('language').replaceChildren(...state.languages.map(({ code, name }) =>
     make('option', { value: code, textContent: name, selected: code === state.language })));
   $('interface-reset').hidden = !state.customized;
+  $('updates').checked = state.updates;
   $('version').textContent = t('preferences.version', state);
   adoptApps();
 }
@@ -350,6 +351,29 @@ $('remove-confirm').addEventListener('click', () => {
   command('remove', { id: $('remove').dataset.id });
 });
 
+// ---- New versions ----------------------------------------------------------
+
+/** `install` is false for a copy that runs without being installed. */
+let update = null;
+
+function showUpdate(found) {
+  update = found;
+  $('update').hidden = false;
+  $('update-text').textContent = t('update.available', update);
+  $('update-notes').hidden = !update.install;
+  $('update-install').disabled = false;
+  $('update-install').textContent = update.install ? t('update.install') : t('update.download');
+}
+
+$('update-notes').addEventListener('click', () => command('open-release'));
+$('update-install').addEventListener('click', () => {
+  if (!update.install) return command('open-release');
+  showError(null);
+  $('update-install').disabled = true;
+  $('update-install').textContent = t('update.installing');
+  command('install-update');
+});
+
 // ---- Everything else -------------------------------------------------------
 
 function jobDone({ job, error }) {
@@ -368,6 +392,7 @@ function jobDone({ job, error }) {
     $('remove-error').hidden = false;
     $('remove-error').textContent = text;
   } else if (error) {
+    if (job === 'install-update') showUpdate(update);
     showError(error);
   }
 }
@@ -376,6 +401,7 @@ window.untab = {
   receive(message) {
     if (message.type === 'state') showState(message);
     else if (message.type === 'done') jobDone(message);
+    else if (message.type === 'update') showUpdate(message);
     else if (message.type === 'found') {
       waiting.get(message.ticket)?.(message);
       waiting.delete(message.ticket);
@@ -395,6 +421,7 @@ $('suggestions').append(...SUGGESTIONS.map(([name, url]) => {
 }));
 $('language').addEventListener('change', () => command('set-language', { code: $('language').value }));
 $('language-add').addEventListener('click', () => command('open-languages'));
+$('updates').addEventListener('change', () => command('set-updates', { on: $('updates').checked }));
 $('interface-edit').addEventListener('click', () => command('customize-interface'));
 $('interface-reset').addEventListener('click', () => command('reset-interface'));
 

@@ -28,7 +28,7 @@ pub static BUILD: LazyLock<String> = LazyLock::new(|| {
     format!("{}-{hash:016x}", env!("CARGO_PKG_VERSION"))
 });
 
-fn trash() -> PathBuf {
+pub fn trash() -> PathBuf {
     config::data_dir().join("trash")
 }
 

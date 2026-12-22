@@ -4,11 +4,11 @@ use crate::{
     assets,
     config::{self, App, Draft, Engine, Settings},
     fetch,
-    frame::{self, parse, send, BarCommand, Error, Frame, Input, Message, Options, Proxy},
+    frame::{self, parse, send, BarCommand, Error, Frame, Input, Message, Options, Outcome, Proxy},
     icon::IconData,
     install,
     instance::{self, Request},
-    log, shell,
+    log, shell, update,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -34,6 +34,9 @@ enum Command {
     ResetInterface,
     OpenLanguages,
     SetLanguage { code: String },
+    SetUpdates { on: bool },
+    InstallUpdate,
+    OpenRelease,
 }
 
 fn describe(app: &App) -> Value {
@@ -55,11 +58,13 @@ fn describe(app: &App) -> Value {
 }
 
 fn state() -> Value {
+    let settings = Settings::load();
     json!({
         "type": "state",
         "apps": App::list().iter().map(describe).collect::<Vec<_>>(),
         "languages": assets::languages(),
-        "language": Settings::load().language.unwrap_or_else(|| "en".into()),
+        "language": assets::language(),
+        "updates": settings.updates,
         "customized": assets::is_customized(),
         "version": env!("CARGO_PKG_VERSION"),
         "webview": wry::webview_version().unwrap_or_default(),
@@ -84,7 +89,7 @@ fn create(draft: &Draft, icon: &IconData) -> io::Result<()> {
     }
 }
 
-fn update(id: &str, draft: &Draft, icon: Option<&IconData>) -> io::Result<()> {
+fn change(id: &str, draft: &Draft, icon: Option<&IconData>) -> io::Result<()> {
     let mut app = App::load(id)?;
     app.apply(draft)?;
     if let Some(icon) = icon {
@@ -118,15 +123,25 @@ fn job(proxy: &Proxy, name: &'static str, work: impl FnOnce() -> io::Result<()> 
     });
 }
 
-/// Brings apps made by another build of Untab up to date.
+/// Brings apps made by another build of Untab up to date. One that fails
+/// does not hold back the others.
 fn refresh_apps() -> io::Result<()> {
     install::clean_up();
-    for app in App::list() {
-        if app.build != *install::BUILD && app.dir().join("icon.ico").exists() {
-            install::install(&app.id)?;
+    let failed: Vec<String> = App::list()
+        .into_iter()
+        .filter(|app| app.build != *install::BUILD && app.dir().join("icon.ico").exists())
+        .filter_map(|app| Some(format!("{}: {}", app.name, install::install(&app.id).err()?)))
+        .collect();
+    if failed.is_empty() { Ok(()) } else { Err(io::Error::other(failed.join("; "))) }
+}
+
+fn look_for_update(proxy: &Proxy) {
+    let proxy = proxy.clone();
+    std::thread::spawn(move || {
+        if let Some(found) = update::check() {
+            let _ = proxy.send_event(Message::Job(found));
         }
-    }
-    Ok(())
+    });
 }
 
 fn handle(command: Command, frame: &Frame, proxy: &Proxy) {
@@ -135,6 +150,9 @@ fn handle(command: Command, frame: &Frame, proxy: &Proxy) {
         Command::Ready => {
             log::write("manager ready");
             show();
+            if Settings::load().updates {
+                look_for_update(proxy);
+            }
         }
         Command::LookUp { ticket, url } => {
             let proxy = proxy.clone();
@@ -150,7 +168,7 @@ fn handle(command: Command, frame: &Frame, proxy: &Proxy) {
         }
         Command::Create { draft, icon } => job(proxy, "create", move || create(&draft, &icon)),
         Command::Update { id, draft, icon } => {
-            job(proxy, "update", move || update(&id, &draft, icon.as_ref()));
+            job(proxy, "update", move || change(&id, &draft, icon.as_ref()));
         }
         Command::SetIcon { id, icon } => job(proxy, "set-icon", move || {
             save_icon(&App::load(&id)?, &icon)?;
@@ -164,7 +182,7 @@ fn handle(command: Command, frame: &Frame, proxy: &Proxy) {
             }
         }
         Command::CustomizeInterface => {
-            if let Err(error) = assets::export() {
+            if let Err(error) = assets::export("ui") {
                 log::write(&format!("cannot copy the interface: {error}"));
             }
             shell::open(&HSTRING::from(config::data_dir().join("ui").as_path()));
@@ -176,18 +194,26 @@ fn handle(command: Command, frame: &Frame, proxy: &Proxy) {
             let _ = frame.content.reload();
         }
         Command::OpenLanguages => {
-            let _ = assets::export();
+            let _ = assets::export("locales");
             shell::open(&HSTRING::from(config::data_dir().join("locales").as_path()));
         }
         Command::SetLanguage { code } => {
-            let _ = Settings { language: Some(code) }.save();
+            let _ = Settings { language: Some(code), ..Settings::load() }.save();
             let _ = frame.bar.reload();
             let _ = frame.content.reload();
         }
+        Command::SetUpdates { on } => {
+            let _ = Settings { updates: on, ..Settings::load() }.save();
+            if on {
+                look_for_update(proxy);
+            }
+        }
+        Command::InstallUpdate => job(proxy, "install-update", update::install),
+        Command::OpenRelease => shell::open(&update::PAGE.into()),
     }
 }
 
-pub fn run() -> Result<(), Error> {
+pub fn run() -> Result<Outcome, Error> {
     log::write(&format!("manager {}", env!("CARGO_PKG_VERSION")));
     let event_loop = frame::event_loop();
     let proxy = event_loop.create_proxy();
@@ -205,7 +231,7 @@ pub fn run() -> Result<(), Error> {
     frame.show();
     job(&proxy, "refresh", refresh_apps);
 
-    frame::run(event_loop, &frame, |input| {
+    Ok(frame::run(event_loop, &frame, |input| {
         let message = match input {
             Input::Close => return false,
             Input::Message(message) => message,
@@ -230,6 +256,5 @@ pub fn run() -> Result<(), Error> {
             _ => {}
         }
         true
-    });
-    Ok(())
+    }))
 }

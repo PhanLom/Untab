@@ -68,6 +68,18 @@ impl Sandbox {
     }
 }
 
+/// Ends the browser engine of an app the hard way, like a crash would.
+fn kill_engine_of(app: &Child) {
+    let script = format!(
+        "$engines = @(Get-CimInstance Win32_Process -Filter 'ParentProcessId={}' | \
+         Where-Object Name -eq 'msedgewebview2.exe'); \
+         if (!$engines) {{ exit 1 }}; $engines | ForEach-Object {{ Stop-Process -Force $_.ProcessId }}",
+        app.id(),
+    );
+    let killed = Command::new("powershell").args(["-NoProfile", "-Command", &script]).status();
+    assert!(killed.unwrap().success(), "the app has no engine to kill");
+}
+
 fn serve_a_page() -> u16 {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = server.local_addr().unwrap().port();
@@ -117,6 +129,12 @@ fn installs_opens_and_removes_an_app() {
     }
     sandbox.wait_for_log("title bar ready");
     assert!(app.0.try_wait().unwrap().is_none(), "the app quit\n{}", sandbox.log());
+
+    kill_engine_of(&app.0);
+    sandbox.wait_for_log("restarting after an engine crash");
+    sandbox.wait_for("app opened again", || {
+        (sandbox.log().matches("loaded 127.0.0.1").count() >= 2).then_some(())
+    });
 
     let removed = sandbox.command(&sandbox.exe).arg("--remove-everything").status().unwrap();
     assert!(removed.success());

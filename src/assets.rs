@@ -1,7 +1,10 @@
 //! Serves the interface. A file of the same name in `%LOCALAPPDATA%\Untab`
 //! replaces the one built into the program.
 
-use crate::config::{self, App, Settings};
+use crate::{
+    config::{self, App, Settings},
+    shell,
+};
 use serde_json::{json, Value};
 use std::{borrow::Cow, collections::BTreeMap, fs, io};
 use wry::http::{Request, Response};
@@ -23,6 +26,7 @@ const FILES: &[(&str, &[u8])] = built_in![
     "ui/titlebar.js",
     "ui/site.js",
     "locales/en.json",
+    "locales/uk.json",
 ];
 
 /// Only names from `FILES` are ever read, so a request cannot leave the folder.
@@ -31,9 +35,9 @@ fn load(path: &str) -> Option<Cow<'static, [u8]>> {
     Some(fs::read(config::data_dir().join(name)).map_or(Cow::Borrowed(*embedded), Cow::Owned))
 }
 
-/// Copies the interface to disk for editing; existing files are kept.
-pub fn export() -> io::Result<()> {
-    for (name, bytes) in FILES {
+/// Copies `ui` or `locales` to disk for editing; existing files are kept.
+pub fn export(folder: &str) -> io::Result<()> {
+    for (name, bytes) in FILES.iter().filter(|(name, _)| name.starts_with(folder)) {
         let path = config::data_dir().join(name);
         if !path.exists() {
             fs::create_dir_all(path.parent().unwrap())?;
@@ -60,9 +64,21 @@ pub fn site_script() -> String {
 
 type Texts = BTreeMap<String, String>;
 
-/// Every `locales\<code>.json`, with the name the language calls itself.
+fn built_in_texts(language: &str) -> Texts {
+    let name = format!("locales/{language}.json");
+    let file = FILES.iter().find(|(path, _)| *path == name);
+    file.and_then(|(_, bytes)| serde_json::from_slice(bytes).ok()).unwrap_or_default()
+}
+
+pub fn language() -> String {
+    Settings::load().language.unwrap_or_else(|| shell::language().into())
+}
+
+/// Every language, with the name it calls itself.
 pub fn languages() -> Vec<Value> {
-    let mut found = BTreeMap::from([("en".to_string(), "English".to_string())]);
+    let mut found = BTreeMap::from(["en", "uk"].map(|code| {
+        (code.to_string(), built_in_texts(code)["language"].clone())
+    }));
     for entry in fs::read_dir(config::data_dir().join("locales")).into_iter().flatten().flatten() {
         let file = entry.file_name().to_string_lossy().into_owned();
         let Some(code) = file.strip_suffix(".json") else { continue };
@@ -79,9 +95,9 @@ pub fn languages() -> Vec<Value> {
 
 /// Texts in the chosen language. Whatever it lacks stays in English.
 pub fn texts() -> Texts {
-    let built_in = FILES.iter().find(|(name, _)| *name == "locales/en.json").unwrap().1;
-    let mut texts: Texts = serde_json::from_slice(built_in).unwrap();
-    let language = Settings::load().language.unwrap_or_else(|| "en".into());
+    let mut texts = built_in_texts("en");
+    let language = language();
+    texts.extend(built_in_texts(&language));
     if language.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         let path = config::data_dir().join("locales").join(format!("{language}.json"));
         let chosen = fs::read_to_string(path)
@@ -148,5 +164,25 @@ mod tests {
             }
         }
         assert!(checked > 40, "{checked}");
+    }
+
+    #[test]
+    fn translations_are_complete() {
+        let placeholders = |text: &str| {
+            let mut found: Vec<String> = text
+                .split('{')
+                .skip(1)
+                .filter_map(|part| part.split_once('}').map(|(name, _)| name.to_string()))
+                .collect();
+            found.sort();
+            found
+        };
+        let (english, ukrainian) = (built_in_texts("en"), built_in_texts("uk"));
+        assert!(english.keys().eq(ukrainian.keys()));
+        for (key, text) in &english {
+            assert_eq!(placeholders(text), placeholders(&ukrainian[key]), "{key}");
+            assert!(!ukrainian[key].trim().is_empty(), "{key}");
+        }
+        assert_eq!(languages().len(), 2);
     }
 }

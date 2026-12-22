@@ -5,6 +5,7 @@ use windows::{
     core::{w, Interface, GUID, HSTRING, PCWSTR},
     Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, PROPERTYKEY, WIN32_ERROR},
+        Globalization::GetUserDefaultUILanguage,
         System::{
             Com::{
                 CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile,
@@ -64,6 +65,14 @@ pub fn confirm(title: &str, message: &str) -> bool {
             MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
         ) == IDYES
     }
+}
+
+/// The language Windows is shown in, if Untab speaks it; otherwise English.
+pub fn language() -> &'static str {
+    const UKRAINIAN: u16 = 0x22;
+    // The low ten bits are the language, the rest is the region.
+    let language = unsafe { GetUserDefaultUILanguage() } & 0x3FF;
+    if language == UKRAINIAN { "uk" } else { "en" }
 }
 
 /// Opens a folder in Explorer or a web address in the default browser.
