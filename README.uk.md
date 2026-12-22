@@ -65,7 +65,7 @@
 
 ## 📦 Встановлення
 
-1. Завантаж і запусти [**Untab-Setup.exe**](https://github.com/PhanLom/Untab/releases/latest/download/Untab-Setup.exe). Права адміністратора не потрібні.
+1. Завантаж і запусти [**Untab-Setup.exe**](https://github.com/PhanLom/Untab/releases/latest/download/Untab-Setup.exe). Він запитає мову, ярлики й папку. Права адміністратора не потрібні.
 2. Натисни **Додати застосунок** і введи адресу. Назву й іконку Untab знайде сам.
 3. Натисни **Створити**. Застосунок відкриється і з'явиться в «Пуску».
 

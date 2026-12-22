@@ -195,7 +195,11 @@ impl Frame {
         options: Options,
         content: impl for<'a> FnOnce(WebViewBuilder<'a>, &Proxy) -> WebViewBuilder<'a>,
     ) -> Result<Frame, Error> {
-        shell::set_process_identity(options.id);
+        // The manager goes by its path, like its shortcuts, so that a pinned
+        // Untab does not get a second taskbar button.
+        if options.id != crate::manager::ID {
+            shell::set_process_identity(options.id);
+        }
         let proxy = event_loop.create_proxy();
         let mut builder = WindowBuilder::new()
             .with_title(options.name)

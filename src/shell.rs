@@ -5,7 +5,7 @@ use windows::{
     core::{w, Interface, GUID, HSTRING, PCWSTR},
     Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, PROPERTYKEY, WIN32_ERROR},
-        Globalization::GetUserDefaultUILanguage,
+        Globalization::{GetUserDefaultGeoName, GetUserDefaultUILanguage},
         System::{
             Com::{
                 CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile,
@@ -67,12 +67,19 @@ pub fn confirm(title: &str, message: &str) -> bool {
     }
 }
 
-/// The language Windows is shown in, if Untab speaks it; otherwise English.
+/// The language to start in. English where Windows is in English; Ukrainian
+/// where Windows is in Ukrainian, or in a language Untab lacks but in Ukraine.
 pub fn language() -> &'static str {
+    const ENGLISH: u16 = 0x09;
     const UKRAINIAN: u16 = 0x22;
-    // The low ten bits are the language, the rest is the region.
-    let language = unsafe { GetUserDefaultUILanguage() } & 0x3FF;
-    if language == UKRAINIAN { "uk" } else { "en" }
+    let mut region = [0u16; 16];
+    // The low ten bits are the language, the rest is its variety.
+    let language = unsafe {
+        GetUserDefaultGeoName(&mut region);
+        GetUserDefaultUILanguage()
+    } & 0x3FF;
+    let in_ukraine = region.starts_with(&['U' as u16, 'A' as u16, 0]);
+    if language == UKRAINIAN || (in_ukraine && language != ENGLISH) { "uk" } else { "en" }
 }
 
 /// Opens a folder in Explorer or a web address in the default browser.
