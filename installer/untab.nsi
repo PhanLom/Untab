@@ -160,6 +160,9 @@ Section "-Finish"
   ${GetOptions} $0 "/RELAUNCH" $1
   ${IfNot} ${Errors}
     Exec '"$INSTDIR\untab.exe"'
+  ${ElseIf} ${Silent}
+    ; Nobody may open Untab for a long time, so bring the apps up to date now.
+    Exec '"$INSTDIR\untab.exe" --refresh'
   ${EndIf}
 SectionEnd
 

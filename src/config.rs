@@ -322,13 +322,17 @@ impl App {
 pub struct Settings {
     /// `None` follows Windows.
     pub language: Option<String>,
-    /// Look for new versions when the manager opens.
+    /// Install new versions automatically.
     pub updates: bool,
+    /// The version that moved edited interface files to `old`, until the
+    /// manager has told about it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub set_aside: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { language: None, updates: true }
+        Settings { language: None, updates: true, set_aside: None }
     }
 }
 

@@ -12,8 +12,8 @@ use windows::{
                 StructuredStorage::PROPVARIANT, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
             },
             Registry::{
-                RegDeleteKeyValueW, RegDeleteTreeW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD,
-                REG_SZ,
+                RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER,
+                REG_DWORD, REG_SZ, RRF_RT_REG_SZ,
             },
         },
         UI::{
@@ -24,8 +24,8 @@ use windows::{
                 KF_FLAG_DEFAULT, SHCNE_ASSOCCHANGED, SHCNF_IDLIST,
             },
             WindowsAndMessaging::{
-                MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONQUESTION, MB_OK,
-                MB_YESNO, SW_SHOWNORMAL,
+                GetSystemMetrics, MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONERROR,
+                MB_ICONQUESTION, MB_OK, MB_YESNO, SM_SHUTTINGDOWN, SW_SHOWNORMAL,
             },
         },
     },
@@ -141,6 +141,29 @@ fn check(result: WIN32_ERROR) -> io::Result<()> {
     } else {
         Err(io::Error::from_raw_os_error(result.0 as i32))
     }
+}
+
+/// A text value of the current user. Longer ones than a path are ignored.
+pub fn read_registry(key: &str, name: &str) -> Option<String> {
+    let mut text = [0u16; 1024];
+    let mut size = size_of_val(&text) as u32;
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(key),
+            &HSTRING::from(name),
+            RRF_RT_REG_SZ,
+            None,
+            Some(text.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    };
+    let length = text.iter().position(|unit| *unit == 0)?;
+    (result == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&text[..length]))
+}
+
+pub fn is_shutting_down() -> bool {
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
 }
 
 fn set_text(key: &str, name: &str, value: &str) -> io::Result<()> {

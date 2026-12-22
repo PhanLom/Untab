@@ -3,7 +3,8 @@
 
 use crate::{
     config::{self, App, Settings},
-    shell,
+    log, shell,
+    update::sha256,
 };
 use serde_json::{json, Value};
 use std::{borrow::Cow, collections::BTreeMap, fs, io};
@@ -37,12 +38,65 @@ fn load(path: &str) -> Option<Cow<'static, [u8]>> {
 
 /// Copies `ui` or `locales` to disk for editing; existing files are kept.
 pub fn export(folder: &str) -> io::Result<()> {
+    let mut originals = originals();
     for (name, bytes) in FILES.iter().filter(|(name, _)| name.starts_with(folder)) {
         let path = config::data_dir().join(name);
         if !path.exists() {
             fs::create_dir_all(path.parent().unwrap())?;
             fs::write(path, bytes)?;
+            originals.insert(name.to_string(), sha256(bytes)?);
         }
+    }
+    save_originals(&originals)
+}
+
+/// What the files on disk looked like before anybody edited them.
+fn originals() -> Texts {
+    let text = fs::read(config::data_dir().join("originals.json")).unwrap_or_default();
+    serde_json::from_slice(&text).unwrap_or_default()
+}
+
+fn save_originals(originals: &Texts) -> io::Result<()> {
+    fs::write(config::data_dir().join("originals.json"), serde_json::to_vec_pretty(originals)?)
+}
+
+/// Copies on disk replace the built-in files, so after an update they would
+/// keep showing the old interface. Unedited ones follow the program. Edited
+/// ones stay until their original changes; then they move to
+/// `old\<version>`, because half of an old interface may not work at all.
+pub fn follow_program() -> io::Result<()> {
+    let mut originals = originals();
+    let before = originals.clone();
+    let folder = config::data_dir().join("old").join(env!("CARGO_PKG_VERSION"));
+    let mut moved = false;
+    for (name, bytes) in FILES {
+        let path = config::data_dir().join(name);
+        let Ok(current) = fs::read(&path) else {
+            originals.remove(*name);
+            continue;
+        };
+        let (current, built_in) = (sha256(&current)?, sha256(bytes)?);
+        let original = originals.get(*name);
+        if current == built_in {
+            originals.insert(name.to_string(), built_in);
+        } else if original == Some(&current) {
+            fs::write(&path, bytes)?;
+            originals.insert(name.to_string(), built_in);
+        } else if original != Some(&built_in) && (original.is_none() || name.starts_with("ui/")) {
+            // Edited translations are merged with the built-in texts anyway.
+            let target = folder.join(name);
+            fs::create_dir_all(target.parent().unwrap())?;
+            fs::rename(&path, target)?;
+            originals.remove(*name);
+            moved = true;
+            log::write(&format!("{name} was made for another version and is now in {}", folder.display()));
+        }
+    }
+    if originals != before {
+        save_originals(&originals)?;
+    }
+    if moved {
+        Settings { set_aside: Some(env!("CARGO_PKG_VERSION").into()), ..Settings::load() }.save()?;
     }
     Ok(())
 }
@@ -52,6 +106,7 @@ pub fn reset() {
     for (name, _) in FILES {
         let _ = fs::remove_file(config::data_dir().join(name));
     }
+    let _ = fs::remove_file(config::data_dir().join("originals.json"));
 }
 
 pub fn is_customized() -> bool {
@@ -164,6 +219,59 @@ mod tests {
             }
         }
         assert!(checked > 40, "{checked}");
+    }
+
+    /// Uses a data folder of its own, so it must not run next to other tests:
+    /// `cargo test -- --ignored --test-threads=1`.
+    #[test]
+    #[ignore]
+    fn copies_follow_the_program() {
+        let previous = std::env::var_os("LOCALAPPDATA");
+        let root = std::env::temp_dir().join(format!("untab-assets-{}", std::process::id()));
+        std::env::set_var("LOCALAPPDATA", &root);
+        let data = config::data_dir();
+        let read = |name: &str| fs::read_to_string(data.join(name)).ok();
+        let built_in = |name: &str| {
+            let (_, bytes) = FILES.iter().find(|(path, _)| *path == name).unwrap();
+            String::from_utf8(bytes.to_vec()).unwrap()
+        };
+        let pretend_original = |name: &str, text: &str| {
+            let mut originals = originals();
+            originals.insert(name.into(), sha256(text.as_bytes()).unwrap());
+            save_originals(&originals).unwrap();
+        };
+
+        // Copies from before originals were recorded.
+        fs::create_dir_all(data.join("ui")).unwrap();
+        fs::write(data.join("ui/manager.js"), "ancient").unwrap();
+        follow_program().unwrap();
+        let aside = format!("old/{}/ui/manager.js", env!("CARGO_PKG_VERSION"));
+        assert_eq!(read(&aside).as_deref(), Some("ancient"));
+        assert!(!is_customized());
+        assert!(Settings::load().set_aside.is_some());
+
+        // Edited for this version: stays.
+        export("ui").unwrap();
+        fs::write(data.join("ui/base.css"), "mine").unwrap();
+        // Never edited, but the program has a newer one: replaced.
+        fs::write(data.join("ui/base.js"), "previous").unwrap();
+        pretend_original("ui/base.js", "previous");
+        // Edited, and the program has a newer one: set aside.
+        fs::write(data.join("ui/titlebar.js"), "mine too").unwrap();
+        pretend_original("ui/titlebar.js", "previous");
+        for _ in 0..2 {
+            follow_program().unwrap();
+            assert_eq!(read("ui/base.css").as_deref(), Some("mine"));
+            assert_eq!(read("ui/base.js"), Some(built_in("ui/base.js")));
+            assert_eq!(read("ui/titlebar.js"), None);
+        }
+        assert_eq!(read(&aside.replace("manager", "titlebar")).as_deref(), Some("mine too"));
+
+        fs::remove_dir_all(root).unwrap();
+        match previous {
+            Some(folder) => std::env::set_var("LOCALAPPDATA", folder),
+            None => std::env::remove_var("LOCALAPPDATA"),
+        }
     }
 
     #[test]

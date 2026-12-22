@@ -5,7 +5,7 @@ use crate::{
     config::{self, App, Close, Engine, Item, Kind, Links},
     frame::{self, parse, send, BarCommand, Error, Frame, Input, Message, Options, Outcome},
     instance::Request,
-    log, shell,
+    log, shell, update,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -363,6 +363,7 @@ pub fn run(app: App, background: bool) -> Result<Outcome, Error> {
     let mut state =
         State { app, frame: &frame, editing: false, site_color: String::new(), tray: None };
     state.update_tray();
+    update::watch();
     if !(background && state.tray.is_some()) {
         frame.show();
     }

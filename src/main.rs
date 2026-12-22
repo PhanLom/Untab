@@ -60,9 +60,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     match (&id, arguments.first().map(String::as_str)) {
         (Some(id), _) if has("--uninstall") => return Ok(uninstall(id)?),
-        // Both are for the installer.
+        // These are for the installer.
         (None, Some("--quit")) => {
             instance::send(manager::ID, instance::Request::Quit);
+            return Ok(());
+        }
+        (None, Some("--refresh")) => {
+            if !instance::is_running(manager::ID) {
+                manager::refresh()?;
+            }
             return Ok(());
         }
         (None, Some("--remove-everything")) => {
@@ -88,8 +94,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         None => manager::run()?,
     };
     drop(lock);
-    if let Outcome::Restart { hidden } = outcome {
-        restart(hidden)?;
+    match outcome {
+        Outcome::Restart { hidden } => restart(hidden)?,
+        // Only ever does something in the manager.
+        Outcome::Closed => update::finish(),
     }
     Ok(())
 }
