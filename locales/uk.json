@@ -75,7 +75,8 @@
 
   "preferences.language": "Мова",
   "preferences.language.add": "Додати мову",
-  "preferences.updates": "Перевіряти нові версії, коли відкривається Untab",
+  "preferences.updates": "Оновлювати Untab автоматично",
+  "preferences.updates.check": "Перевірити зараз",
   "preferences.interface": "Файли інтерфейсу",
   "preferences.interface.text": "HTML, CSS і JavaScript усіх вікон. Щоб побачити зміни, відкрийте вікно знову.",
   "preferences.interface.edit": "Редагувати",
@@ -83,7 +84,14 @@
   "preferences.version": "Untab {version}, WebView2 {webview}",
   "preferences.close": "Закрити",
 
+  "aside.text": "Файли інтерфейсу на вашому комп'ютері були від старішої версії Untab, тому тепер працює новий інтерфейс. Ваші файли збережено в окремій папці.",
+  "aside.open": "Відкрити папку",
+  "aside.dismiss": "Зрозуміло",
+
   "update.available": "Доступна нова версія Untab {version}.",
+  "update.automatic": "Вона встановиться, коли ви закриєте це вікно.",
+  "update.checking": "Перевіряємо…",
+  "update.none": "У вас найновіша версія.",
   "update.notes": "Що нового",
   "update.install": "Оновити",
   "update.installing": "Оновлюємо…",

@@ -158,6 +158,8 @@ function showState(next) {
     make('option', { value: code, textContent: name, selected: code === state.language })));
   $('interface-reset').hidden = !state.customized;
   $('updates').checked = state.updates;
+  $('aside').hidden = !state.setAside;
+  describeUpdate();
   $('version').textContent = t('preferences.version', state);
   adoptApps();
 }
@@ -356,10 +358,17 @@ $('remove-confirm').addEventListener('click', () => {
 /** `install` is false for a copy that runs without being installed. */
 let update = null;
 
+function describeUpdate() {
+  if (!update) return;
+  const text = t('update.available', update);
+  $('update-text').textContent =
+    update.install && state.updates ? `${text} ${t('update.automatic')}` : text;
+}
+
 function showUpdate(found) {
   update = found;
   $('update').hidden = false;
-  $('update-text').textContent = t('update.available', update);
+  describeUpdate();
   $('update-notes').hidden = !update.install;
   $('update-install').disabled = false;
   $('update-install').textContent = update.install ? t('update.install') : t('update.download');
@@ -373,6 +382,22 @@ $('update-install').addEventListener('click', () => {
   $('update-install').textContent = t('update.installing');
   command('install-update');
 });
+
+$('updates-check').addEventListener('click', () => {
+  $('updates-check').disabled = true;
+  $('updates-result').textContent = t('update.checking');
+  command('check-updates');
+});
+
+function updateChecked({ found, error }) {
+  $('updates-check').disabled = false;
+  $('updates-result').textContent = error ? t('error.failed', { error }) : found ? '' : t('update.none');
+  // The news is in the window behind the preferences.
+  if (found) $('preferences').close();
+}
+
+$('aside-open').addEventListener('click', () => command('open-set-aside'));
+$('aside-dismiss').addEventListener('click', () => command('dismiss-set-aside'));
 
 // ---- Everything else -------------------------------------------------------
 
@@ -402,6 +427,7 @@ window.untab = {
     if (message.type === 'state') showState(message);
     else if (message.type === 'done') jobDone(message);
     else if (message.type === 'update') showUpdate(message);
+    else if (message.type === 'checked') updateChecked(message);
     else if (message.type === 'found') {
       waiting.get(message.ticket)?.(message);
       waiting.delete(message.ticket);

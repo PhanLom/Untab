@@ -75,7 +75,8 @@
 
   "preferences.language": "Language",
   "preferences.language.add": "Add a language",
-  "preferences.updates": "Check for new versions when Untab opens",
+  "preferences.updates": "Update Untab automatically",
+  "preferences.updates.check": "Check now",
   "preferences.interface": "Interface files",
   "preferences.interface.text": "HTML, CSS and JavaScript of every window. Reopen a window to see your changes.",
   "preferences.interface.edit": "Edit files",
@@ -83,7 +84,14 @@
   "preferences.version": "Untab {version}, WebView2 {webview}",
   "preferences.close": "Close",
 
+  "aside.text": "The interface files on your computer were made for an older Untab, so the new interface is used now. Your files are safe in a separate folder.",
+  "aside.open": "Open folder",
+  "aside.dismiss": "Got it",
+
   "update.available": "Untab {version} is available.",
+  "update.automatic": "It will be installed when you close this window.",
+  "update.checking": "Checking…",
+  "update.none": "You have the newest version.",
   "update.notes": "What's new",
   "update.install": "Update",
   "update.installing": "Updating…",

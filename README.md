@@ -38,7 +38,7 @@ Close your browser with all its tabs: the app stays open.
 | 👥 **Several accounts** | Logins are separate in every app, so the same site can be open under two accounts |
 | 🎧 **Tray and autostart** | Keep music or chats running after you close the window, or start them with Windows |
 | 🔌 **USB and serial devices** | WebUSB, Web Serial and WebHID work, so browser-based hardware tools do too |
-| 🛟 **Looks after itself** | Reopens an app if its engine crashes, and updates in one click |
+| 🛟 **Looks after itself** | Reopens an app if its engine crashes, and updates itself |
 | 🎨 **Your own CSS and JavaScript** | Change how any site looks and behaves |
 | 🪶 **Small** | The installer is under 1 MB. The engine is WebView2, which Windows already has |
 
@@ -110,7 +110,7 @@ flowchart LR
 - **One program file.** `Music.exe` and `Mail.exe` are exact copies of `untab.exe` that know their app by the folder they are in. The icon comes from the shortcut and the window.
 - **Two kinds of isolation.** Apps can share one engine to save memory, or have their own. Logins are separate either way.
 - **Real clicks.** A button in the title bar counts as a click on the page itself. That is why it can open device pickers, which sites only allow after a click.
-- **Updates.** Untab asks GitHub for new releases when you open it, and checks the download before installing it. You can turn this off in *Preferences*.
+- **Updates.** Untab asks GitHub for a new release when you open it, and once a day while an app is running. It checks the download and installs it when the Untab window is closed; running apps get it the next time you start them. You can turn this off in *Preferences*.
 - **Memory.** Untab itself is light, but a site needs as much memory as it would in a browser.
 
 <details>
@@ -127,6 +127,7 @@ flowchart LR
 ├─ shared             logins of apps that share an engine
 ├─ ui                 your copy of the interface, if you edit it
 ├─ locales            your translations
+├─ old                files you edited for an earlier version
 └─ untab.log          errors and host names, never full addresses
 ```
 

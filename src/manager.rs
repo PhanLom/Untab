@@ -35,8 +35,11 @@ enum Command {
     OpenLanguages,
     SetLanguage { code: String },
     SetUpdates { on: bool },
+    CheckUpdates,
     InstallUpdate,
     OpenRelease,
+    OpenSetAside,
+    DismissSetAside,
 }
 
 fn describe(app: &App) -> Value {
@@ -66,6 +69,7 @@ fn state() -> Value {
         "language": assets::language(),
         "updates": settings.updates,
         "customized": assets::is_customized(),
+        "setAside": settings.set_aside,
         "version": env!("CARGO_PKG_VERSION"),
         "webview": wry::webview_version().unwrap_or_default(),
     })
@@ -135,10 +139,28 @@ fn refresh_apps() -> io::Result<()> {
     if failed.is_empty() { Ok(()) } else { Err(io::Error::other(failed.join("; "))) }
 }
 
-fn look_for_update(proxy: &Proxy) {
+/// What the installer needs done after an update that opens no window.
+pub fn refresh() -> io::Result<()> {
+    assets::follow_program()?;
+    refresh_apps()
+}
+
+/// Without a connection this stays silent, unless somebody asked for it.
+fn look_for_update(proxy: &Proxy, asked: bool) {
     let proxy = proxy.clone();
     std::thread::spawn(move || {
-        if let Some(found) = update::check() {
+        let (found, error) = match update::check() {
+            Ok(found) => (found, None),
+            Err(error) => {
+                log::write(&format!("cannot check for updates: {error}"));
+                (None, Some(error.to_string()))
+            }
+        };
+        if asked {
+            let result = json!({ "type": "checked", "found": found.is_some(), "error": error });
+            let _ = proxy.send_event(Message::Job(result));
+        }
+        if let Some(found) = found {
             let _ = proxy.send_event(Message::Job(found));
         }
     });
@@ -151,7 +173,7 @@ fn handle(command: Command, frame: &Frame, proxy: &Proxy) {
             log::write("manager ready");
             show();
             if Settings::load().updates {
-                look_for_update(proxy);
+                look_for_update(proxy, false);
             }
         }
         Command::LookUp { ticket, url } => {
@@ -205,16 +227,29 @@ fn handle(command: Command, frame: &Frame, proxy: &Proxy) {
         Command::SetUpdates { on } => {
             let _ = Settings { updates: on, ..Settings::load() }.save();
             if on {
-                look_for_update(proxy);
+                look_for_update(proxy, false);
             }
         }
+        Command::CheckUpdates => look_for_update(proxy, true),
         Command::InstallUpdate => job(proxy, "install-update", update::install),
         Command::OpenRelease => shell::open(&update::PAGE.into()),
+        Command::OpenSetAside => {
+            if let Some(version) = Settings::load().set_aside {
+                shell::open(&HSTRING::from(config::data_dir().join("old").join(version).as_path()));
+            }
+        }
+        Command::DismissSetAside => {
+            let _ = Settings { set_aside: None, ..Settings::load() }.save();
+            show();
+        }
     }
 }
 
 pub fn run() -> Result<Outcome, Error> {
     log::write(&format!("manager {}", env!("CARGO_PKG_VERSION")));
+    if let Err(error) = assets::follow_program() {
+        log::write(&format!("cannot update the interface files: {error}"));
+    }
     let event_loop = frame::event_loop();
     let proxy = event_loop.create_proxy();
     let options = Options {
@@ -252,7 +287,11 @@ pub fn run() -> Result<Outcome, Error> {
             Message::Job(result) => send(&frame.content, "untab.receive", &result),
             Message::Focused => send(&frame.content, "window.untab?.receive", &state()),
             Message::Request(Request::Show) => frame.show(),
-            Message::Request(Request::Quit) => return false,
+            Message::Request(Request::Quit) => {
+                // Sent by an installer, which must not get company.
+                update::forget();
+                return false;
+            }
             _ => {}
         }
         true
