@@ -107,6 +107,7 @@ flowchart LR
 ```
 
 - **No link to your browser.** An app is a separate program with a separate engine process. Nothing you do in Chrome or Edge affects it.
+- **One program file.** `Music.exe` and `Mail.exe` are exact copies of `untab.exe` that know their app by the folder they are in. The icon comes from the shortcut and the window.
 - **Two kinds of isolation.** Apps can share one engine to save memory, or have their own. Logins are separate either way.
 - **Real clicks.** A button in the title bar counts as a click on the page itself. That is why it can open device pickers, which sites only allow after a click.
 - **Updates.** Untab asks GitHub for new releases when you open it, and checks the download before installing it. You can turn this off in *Preferences*.
@@ -170,14 +171,14 @@ makensis -DVERSION=0.2.0 -DFILES=..\target\release installer\untab.nsi
 | `src/app.rs` | The window of one app |
 | `src/frame.rs` | What both windows share: frame, title bar, fullscreen |
 | `src/install.rs` | Makes an app part of Windows, and removes it |
-| `src/exe.rs`, `src/icon.rs` | The program file with its own name and icon |
+| `src/icon.rs` | Turns any image into a Windows icon |
 | `src/shell.rs` | Shortcuts, registry, message boxes |
 | `src/fetch.rs`, `src/site.rs` | Finds a site's name and icon |
 | `src/instance.rs` | One window per app |
 | `src/update.rs` | Finds and installs new versions |
 | `ui/`, `locales/` | The interface |
 | `tests/smoke.rs` | Installs, opens, crashes and removes an app for real |
-| `scripts/` | What to build, its version and release notes |
+| `scripts/` | What to build, its version, virus scan and release notes |
 
 </details>
 
@@ -185,9 +186,11 @@ makensis -DVERSION=0.2.0 -DFILES=..\target\release installer\untab.nsi
 
 Bug reports, ideas and translations are welcome in [Issues](https://github.com/PhanLom/Untab/issues).
 
-1. Branch from `main` and push. GitHub Actions tests it on Windows and opens a real app.
-2. When the run is green, merge into `main`.
-3. The run on `main` publishes a release. Changes to `*.md`, `docs/` and `LICENSE` alone do not start a build.
+1. Branch from `main` and push. GitHub Actions tests it on Windows, opens a real app, scans the files with Microsoft Defender and publishes a **test build**: a pre-release that names its branch.
+2. When you are happy with it, merge into `main`.
+3. The run on `main` publishes the release and removes the test builds of merged branches. Untab only offers releases as updates, never test builds.
+
+Changes to `*.md`, `docs/` and `LICENSE` alone do not start a build.
 
 The version is `major.minor` from `Cargo.toml` plus the number of the run. *What's new* comes from the last paragraph of commit messages:
 

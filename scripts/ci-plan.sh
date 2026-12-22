@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Decides what a CI run does:
-#   main, or a manual run on main   -> build and publish a release
-#   any other branch                -> build only, files stay in the run
+#   main                            -> build, publish a release
+#   any other branch                -> build, publish a test build (pre-release)
+#   pull request from a fork        -> build only
 #   only *.md, docs/ or LICENSE     -> nothing
 # Changes are counted from the last release on main, and from main on other
 # branches, so a failed run never hides a change from the next one.
 #
-# In:  EVENT, REF, RUN_NUMBER. Writes build, publish and version to GITHUB_OUTPUT.
+# In:  EVENT, REF, RUN_NUMBER.
+# Out: build, publish (release, test or none), version, tag, title.
 set -euo pipefail
 
 if [ "$REF" = "refs/heads/main" ]; then
@@ -38,19 +40,33 @@ else
   done < <(git diff --name-only "$base" HEAD)
 fi
 
-publish=false
-if [ "$build" = true ] && [ "$REF" = "refs/heads/main" ]; then publish=true; fi
-
 # Cargo.toml holds major.minor; the build number completes it.
 version=$(sed -n 's/^version = "\([0-9]*\.[0-9]*\)\..*"/\1/p' Cargo.toml | head -n 1).$RUN_NUMBER
+
+# Test builds must not be called release-*: those tags mark what is published,
+# and changes are counted from them.
+publish=none
+tag=
+title=
+if [ "$build" = true ] && [ "$REF" = "refs/heads/main" ]; then
+  publish=release
+  tag=release-$RUN_NUMBER
+  title="Untab $version"
+elif [ "$build" = true ] && [ "$EVENT" != "pull_request" ]; then
+  publish=test
+  tag=test-$RUN_NUMBER
+  title="Untab $version, test build of ${REF#refs/heads/}"
+fi
 
 {
   echo "build=$build"
   echo "publish=$publish"
   echo "version=$version"
+  echo "tag=$tag"
+  echo "title=$title"
 } | tee -a "${GITHUB_OUTPUT:-/dev/null}"
 {
   echo "### Untab $version"
   echo "- build: **$build** ($reason)"
-  echo "- release: **$publish**"
+  echo "- publish: **$publish** $tag"
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
