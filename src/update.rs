@@ -1,17 +1,21 @@
-//! Finds new versions of Untab in its GitHub releases and installs them.
+//! Finds new versions of Untab in its GitHub releases and installs them in the
+//! background, while Untab and the apps stay open.
 
 use crate::{
     config::{self, Settings},
-    fetch, install, instance, log, manager, shell,
+    fetch, install, instance, log, shell,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     fs, io,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::Command,
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, MutexGuard,
+    },
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
 
@@ -25,8 +29,22 @@ const MAX_SETUP: usize = 64 << 20;
 const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\PhanLom.Untab";
 const HOUR: Duration = Duration::from_secs(60 * 60);
 
-/// The manager found a new version, which goes in when its window closes.
-static WAITING: AtomicBool = AtomicBool::new(false);
+/// What the manager should show about a new version, see `Step`.
+static NEWS: Mutex<Option<(String, Step)>> = Mutex::new(None);
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+static RESTART: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Step {
+    /// This copy was never installed, so people have to replace it themselves.
+    Download,
+    /// Automatic updates are off, or the last attempt failed.
+    Available,
+    Installing,
+    /// Already on disk; this window still runs the version before it.
+    Ready,
+}
 
 type Version = [u32; 3];
 
@@ -67,29 +85,85 @@ fn is_installed() -> bool {
     std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").exists())
 }
 
-/// What the manager should show, if there is a new version.
-pub fn check() -> io::Result<Option<Value>> {
+fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+pub fn news() -> Value {
+    match &*guard(&NEWS) {
+        Some((version, step)) => json!({ "version": version, "step": step }),
+        None => Value::Null,
+    }
+}
+
+/// The version that the next start of Untab will have. This process may be
+/// older: programs are replaced while they run.
+fn installed() -> Option<(PathBuf, String)> {
+    let folder = PathBuf::from(shell::read_registry(INSTALLED, "InstallLocation")?);
+    let version = shell::read_registry(INSTALLED, "DisplayVersion")?;
+    folder.join("uninstall.exe").exists().then(|| (folder.join("untab.exe"), version))
+}
+
+fn stamp() -> PathBuf {
+    config::data_dir().join("last-update-check")
+}
+
+/// When GitHub last answered, in milliseconds for JavaScript.
+pub fn last_check() -> Option<u64> {
+    let time = fs::metadata(stamp()).and_then(|file| file.modified()).ok()?;
+    Some(time.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
+}
+
+/// Without a connection there is no stamp, so the next try is an hour away
+/// and not a day.
+pub fn is_due() -> bool {
+    let changed = fs::metadata(stamp()).and_then(|file| file.modified()).ok();
+    let recent = changed.and_then(|time| time.elapsed().ok()).is_some_and(|age| age < 20 * HOUR);
+    Settings::load().updates && !recent
+}
+
+fn ask_github() -> io::Result<Release> {
     let release = latest()?;
-    if !is_newer(&release, env!("CARGO_PKG_VERSION")) {
-        return Ok(None);
+    fs::create_dir_all(config::data_dir())?;
+    fs::write(stamp(), "")?;
+    Ok(release)
+}
+
+/// For the manager: looks for a new version and installs it, if that is
+/// allowed. `changed` is called whenever there is something new to show.
+pub fn look(changed: &dyn Fn()) -> io::Result<()> {
+    let _guard = guard(&ONE_AT_A_TIME);
+    let tell = |news: Option<(String, Step)>| {
+        *guard(&NEWS) = news;
+        changed();
+    };
+    let own = env!("CARGO_PKG_VERSION");
+    let release = ask_github()?;
+    if !is_newer(&release, own) {
+        tell(None);
+        return Ok(());
     }
-    let Some(version) = parse_version(&release.name) else { return Ok(None) };
+    let Some(version) = parse_version(&release.name) else { return Ok(()) };
     let version = version.map(|part| part.to_string()).join(".");
-    log::write(&format!("update available: {version}"));
-    WAITING.store(true, Ordering::Relaxed);
-    Ok(Some(json!({ "type": "update", "version": version, "install": is_installed() })))
-}
-
-/// Somebody else is installing Untab right now.
-pub fn forget() {
-    WAITING.store(false, Ordering::Relaxed);
-}
-
-/// Called after the manager's window has closed.
-pub fn finish() {
-    if WAITING.load(Ordering::Relaxed) && is_installed() {
-        report(install_quietly());
+    if !is_installed() {
+        tell(Some((version, Step::Download)));
+    } else if installed().is_some_and(|(_, installed)| !is_newer(&release, &installed)) {
+        tell(Some((version, Step::Ready)));
+    } else if !Settings::load().updates {
+        tell(Some((version, Step::Available)));
+    } else {
+        tell(Some((version.clone(), Step::Installing)));
+        let result = apply(&release);
+        tell(Some((version, if result.is_ok() { Step::Ready } else { Step::Available })));
+        return result;
     }
+    Ok(())
+}
+
+/// For the button in the manager.
+pub fn install() -> io::Result<()> {
+    let _guard = guard(&ONE_AT_A_TIME);
+    apply(&latest()?)
 }
 
 /// Keeps Untab up to date for people who only ever open their apps.
@@ -97,54 +171,30 @@ pub fn watch() {
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_secs(60));
         loop {
-            report(daily_check());
+            if is_due() && installed().is_some() {
+                if let Err(error) = ask_github().and_then(|release| apply(&release)) {
+                    log::write(&format!("cannot update: {error}"));
+                }
+            }
             std::thread::sleep(HOUR);
         }
     });
 }
 
-fn report(result: io::Result<()>) {
-    if let Err(error) = result {
-        log::write(&format!("cannot update: {error}"));
-    }
+/// Open the installed version once this window has closed.
+pub fn restart_after_close() {
+    RESTART.store(true, Ordering::Relaxed);
 }
 
-fn is_recent(stamp: &Path) -> bool {
-    let changed = fs::metadata(stamp).and_then(|file| file.modified()).ok();
-    changed.and_then(|time| time.elapsed().ok()).is_some_and(|age| age < 20 * HOUR)
-}
-
-fn daily_check() -> io::Result<()> {
-    let stamp = config::data_dir().join("last-update-check");
-    if !Settings::load().updates || instance::is_running(manager::ID) || is_recent(&stamp) {
+/// Called after the window has closed.
+pub fn finish() -> io::Result<()> {
+    if !RESTART.load(Ordering::Relaxed) {
         return Ok(());
     }
-    // An app may be older than the installed Untab until it is started again,
-    // so its own version says nothing.
-    let installed = shell::read_registry(INSTALLED, "InstallLocation")
-        .filter(|folder| Path::new(folder).join("uninstall.exe").exists())
-        .and_then(|_| shell::read_registry(INSTALLED, "DisplayVersion"));
-    let Some(installed) = installed else { return Ok(()) };
-    // Several apps may start together; one of them is enough.
-    let Some(_lock) = instance::lock("UpdateCheck") else { return Ok(()) };
-    if is_recent(&stamp) {
-        return Ok(());
-    }
-    fs::write(&stamp, "")?;
-    if is_newer(&latest()?, &installed) { install_quietly() } else { Ok(()) }
-}
-
-/// Installs without opening Untab, but never while somebody is using it or
-/// while Windows is shutting down and could stop the installer halfway.
-fn install_quietly() -> io::Result<()> {
-    if !Settings::load().updates {
-        return Ok(());
-    }
-    let setup = download()?;
-    if instance::is_running(manager::ID) || shell::is_shutting_down() {
-        return Ok(());
-    }
-    Command::new(setup).arg("/S").spawn().map(drop)
+    let exe = installed().map_or_else(std::env::current_exe, |(exe, _)| Ok(exe))?;
+    // The old engine needs a moment to let go of its files.
+    std::thread::sleep(Duration::from_millis(500));
+    Command::new(exe).spawn().map(drop)
 }
 
 pub fn sha256(bytes: &[u8]) -> io::Result<String> {
@@ -168,26 +218,48 @@ fn setup_of(release: &Release) -> io::Result<(&str, &str)> {
         .ok_or_else(|| io::Error::other("the release has no installer that can be verified"))
 }
 
-/// Fetches the installer and makes sure it is the published one.
-fn download() -> io::Result<PathBuf> {
-    let release = latest()?;
-    let (url, expected) = setup_of(&release)?;
-    let setup = fetch::get(url, MAX_SETUP)?.body;
-    if !sha256(&setup)?.eq_ignore_ascii_case(expected) {
-        return Err(io::Error::other("the download is damaged"));
+/// Several apps and the manager may find the same version at the same time.
+fn wait_for_turn() -> io::Result<instance::Lock> {
+    let start = Instant::now();
+    loop {
+        if let Some(lock) = instance::lock("Update") {
+            return Ok(lock);
+        }
+        if start.elapsed() > Duration::from_secs(90) {
+            return Err(io::Error::other("another update is still running"));
+        }
+        std::thread::sleep(Duration::from_millis(300));
     }
-    // The trash is emptied the next time the manager starts.
-    fs::create_dir_all(install::trash())?;
-    let path = install::trash().join(format!("{}-{SETUP}", std::process::id()));
-    fs::write(&path, setup)?;
-    log::write(&format!("installing {}", release.name));
-    Ok(path)
 }
 
-/// Starts the installer. It closes this manager, replaces the program and
-/// opens it again; apps keep running.
-pub fn install() -> io::Result<()> {
-    Command::new(download()?).args(["/S", "/RELAUNCH"]).spawn().map(drop)
+/// Installs the release without closing anything: running programs are moved
+/// aside, and whatever starts next is the new version.
+fn apply(release: &Release) -> io::Result<()> {
+    let is_done = || installed().is_some_and(|(_, version)| !is_newer(release, &version));
+    let _lock = wait_for_turn()?;
+    if is_done() {
+        return Ok(());
+    }
+    let (url, expected) = setup_of(release)?;
+    let bytes = fetch::get(url, MAX_SETUP)?.body;
+    if !sha256(&bytes)?.eq_ignore_ascii_case(expected) {
+        return Err(io::Error::other("the download is damaged"));
+    }
+    if shell::is_shutting_down() {
+        return Err(io::Error::other("Windows is shutting down"));
+    }
+    fs::create_dir_all(install::trash())?;
+    let setup = install::trash().join(format!("{}-{SETUP}", std::process::id()));
+    fs::write(&setup, bytes)?;
+    log::write(&format!("installing {}", release.name));
+    let status = Command::new(&setup).arg("/S").status();
+    let _ = fs::remove_file(&setup);
+    if status?.success() && is_done() {
+        log::write(&format!("installed {}", release.name));
+        Ok(())
+    } else {
+        Err(io::Error::other("the installer could not replace Untab"))
+    }
 }
 
 #[cfg(test)]

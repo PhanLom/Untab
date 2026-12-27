@@ -159,7 +159,7 @@ function showState(next) {
   $('interface-reset').hidden = !state.customized;
   $('updates').checked = state.updates;
   $('aside').hidden = !state.setAside;
-  describeUpdate();
+  showUpdate();
   $('version').textContent = t('preferences.version', state);
   adoptApps();
 }
@@ -355,32 +355,45 @@ $('remove-confirm').addEventListener('click', () => {
 
 // ---- New versions ----------------------------------------------------------
 
-/** `install` is false for a copy that runs without being installed. */
-let update = null;
+const UPDATE_BUTTONS = {
+  download: ['update.page', 'open-release'],
+  available: ['update.install', 'install-update'],
+  ready: ['update.restart', 'restart'],
+};
+let updateButton = null;
 
-function describeUpdate() {
-  if (!update) return;
-  const text = t('update.available', update);
-  $('update-text').textContent =
-    update.install && state.updates ? `${text} ${t('update.automatic')}` : text;
+function showUpdate() {
+  const { update, updated, lastCheck } = state;
+  $('updated').hidden = !updated || Boolean(update);
+  $('updated-text').textContent = t('update.done', state);
+  $('update').hidden = !update;
+  if (update) {
+    updateButton = UPDATE_BUTTONS[update.step];
+    $('update-text').textContent = t(`update.${update.step}`, update);
+    $('update-notes').hidden = !['available', 'ready'].includes(update.step);
+    $('update-install').hidden = !updateButton;
+    $('update-install').disabled = false;
+    if (updateButton) $('update-install').textContent = t(updateButton[0]);
+  }
+  if ($('updates-check').disabled) return;
+  const time = lastCheck && new Date(lastCheck)
+    .toLocaleString(state.language, { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
+  $('updates-result').textContent = [
+    !update && lastCheck ? t('update.none') : '',
+    time ? t('update.last', { time }) : '',
+  ].filter(Boolean).join(' ');
 }
 
-function showUpdate(found) {
-  update = found;
-  $('update').hidden = false;
-  describeUpdate();
-  $('update-notes').hidden = !update.install;
-  $('update-install').disabled = false;
-  $('update-install').textContent = update.install ? t('update.install') : t('update.download');
+for (const id of ['update-notes', 'updated-notes']) {
+  $(id).addEventListener('click', () => command('open-release'));
 }
-
-$('update-notes').addEventListener('click', () => command('open-release'));
+$('updated-dismiss').addEventListener('click', () => command('dismiss-updated'));
 $('update-install').addEventListener('click', () => {
-  if (!update.install) return command('open-release');
+  command(updateButton[1]);
+  if (updateButton[1] === 'open-release') return;
   showError(null);
   $('update-install').disabled = true;
-  $('update-install').textContent = t('update.installing');
-  command('install-update');
+  if (updateButton[1] === 'install-update') $('update-install').textContent = t('update.busy');
 });
 
 $('updates-check').addEventListener('click', () => {
@@ -389,11 +402,12 @@ $('updates-check').addEventListener('click', () => {
   command('check-updates');
 });
 
-function updateChecked({ found, error }) {
+function updateChecked({ error }) {
   $('updates-check').disabled = false;
-  $('updates-result').textContent = error ? t('error.failed', { error }) : found ? '' : t('update.none');
+  showUpdate();
+  if (error) $('updates-result').textContent = t('error.failed', { error });
   // The news is in the window behind the preferences.
-  if (found) $('preferences').close();
+  else if (state.update) $('preferences').close();
 }
 
 $('aside-open').addEventListener('click', () => command('open-set-aside'));
@@ -417,7 +431,7 @@ function jobDone({ job, error }) {
     $('remove-error').hidden = false;
     $('remove-error').textContent = text;
   } else if (error) {
-    if (job === 'install-update') showUpdate(update);
+    if (job === 'install-update') showUpdate();
     showError(error);
   }
 }
@@ -426,7 +440,6 @@ window.untab = {
   receive(message) {
     if (message.type === 'state') showState(message);
     else if (message.type === 'done') jobDone(message);
-    else if (message.type === 'update') showUpdate(message);
     else if (message.type === 'checked') updateChecked(message);
     else if (message.type === 'found') {
       waiting.get(message.ticket)?.(message);

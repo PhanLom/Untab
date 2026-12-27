@@ -328,11 +328,14 @@ pub struct Settings {
     /// manager has told about it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub set_aside: Option<String>,
+    /// The version the manager last had, to tell when it was updated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { language: None, updates: true, set_aside: None }
+        Settings { language: None, updates: true, set_aside: None, seen: None }
     }
 }
 

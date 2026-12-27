@@ -2,7 +2,7 @@
 ; makensis -DVERSION=0.2.0 -DFILES=<folder with untab.exe> installer/untab.nsi
 ;
 ; /S            no questions; an existing installation keeps its choices
-; /RELAUNCH     open Untab afterwards (used by its own updates)
+; /RELAUNCH     close Untab first and open it afterwards
 ; /D=<folder>   install there
 
 Unicode true
@@ -69,6 +69,8 @@ LangString DESKTOP_LINK ${LANG_ENGLISH} "Desktop shortcut"
 LangString DESKTOP_LINK ${LANG_UKRAINIAN} "Ярлик на робочому столі"
 LangString NOT_WRITABLE ${LANG_ENGLISH} "Untab cannot be installed in this folder, because you may not write to it. Please choose another one."
 LangString NOT_WRITABLE ${LANG_UKRAINIAN} "Untab не можна встановити в цю папку, бо немає дозволу на запис. Виберіть, будь ласка, іншу."
+LangString CANNOT_REPLACE ${LANG_ENGLISH} "Untab could not be installed, because another program is using its files. Please try again."
+LangString CANNOT_REPLACE ${LANG_UKRAINIAN} "Не вдалося встановити Untab, бо його файли використовує інша програма. Спробуйте, будь ласка, ще раз."
 LangString NEEDS_WEBVIEW ${LANG_ENGLISH} "Untab needs the Microsoft Edge WebView2 Runtime, which is not installed. Open the download page now?$\n$\nYou can install it before or after Untab."
 LangString NEEDS_WEBVIEW ${LANG_UKRAINIAN} "Для Untab потрібен Microsoft Edge WebView2 Runtime, а його не встановлено. Відкрити сторінку завантаження?$\n$\nЙого можна встановити до або після Untab."
 LangString REMOVE_APPS ${LANG_ENGLISH} "Also remove the apps you made with Untab, with their logins and data?$\n$\nIf you choose No, they keep working and can be removed later in Windows settings."
@@ -76,6 +78,7 @@ LangString REMOVE_APPS ${LANG_UKRAINIAN} "Видалити також засто
 
 !macro DeleteProgram FOLDER
   Delete "${FOLDER}\untab.exe"
+  Delete "${FOLDER}\untab-*.old"
   Delete "${FOLDER}\WebView2Loader.dll"
   Delete "${FOLDER}\LICENSE"
   Delete "${FOLDER}\uninstall.exe"
@@ -84,33 +87,87 @@ LangString REMOVE_APPS ${LANG_UKRAINIAN} "Видалити також засто
 
 Section "$(PROGRAM)" SectionProgram
   SectionIn RO
-  ; The manager may be open during an update. Apps have programs of their own
-  ; and keep running; the new version refreshes them when it starts.
+  ; Apps have programs of their own and keep running. The manager is asked to
+  ; close only when a person installs Untab, not for updates in the background.
   ReadRegStr $2 HKCU "${UNINSTALL}" "InstallLocation"
   ${If} $2 == ""
     StrCpy $2 $INSTDIR
   ${EndIf}
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/RELAUNCH" $1
+  ${If} ${Errors}
+    StrCpy $3 "no"
+  ${Else}
+    StrCpy $3 "yes"
+  ${EndIf}
   ${If} ${FileExists} "$2\untab.exe"
-    ExecWait '"$2\untab.exe" --quit'
-    ; A program can be deleted only after it has closed.
-    ${For} $1 1 40
-      Sleep 250
-      ClearErrors
-      Delete "$2\untab.exe"
-      ${IfNot} ${Errors}
-        ${Break}
-      ${EndIf}
-    ${Next}
-    ${If} $2 != $INSTDIR
-      !insertmacro DeleteProgram "$2"
+    ${If} $3 == "yes"
+    ${OrIfNot} ${Silent}
+    ${OrIf} $2 != $INSTDIR
+      ExecWait '"$2\untab.exe" --quit'
+      ; A running program cannot be opened for writing.
+      ${For} $1 1 40
+        ClearErrors
+        FileOpen $0 "$2\untab.exe" a
+        ${IfNot} ${Errors}
+          FileClose $0
+          ${Break}
+        ${EndIf}
+        Sleep 250
+      ${Next}
     ${EndIf}
   ${EndIf}
 
+  ; First write the new program, then swap. Whatever goes wrong before the
+  ; swap leaves the old version in working order.
   SetOutPath "$INSTDIR"
-  File "${FILES}\untab.exe"
+  SetOverwrite try
+  Delete "$INSTDIR\untab.new"
+  ClearErrors
+  File "/oname=untab.new" "${FILES}\untab.exe"
+  ${If} ${Errors}
+    Goto failed
+  ${EndIf}
+  Delete "$INSTDIR\untab.exe"
+  ${If} ${FileExists} "$INSTDIR\untab.exe"
+    ; A running program cannot be deleted, but it can be renamed. Untab
+    ; deletes these files when it starts.
+    ${For} $1 1 50
+      Delete "$INSTDIR\untab-$1.old"
+      ${IfNot} ${FileExists} "$INSTDIR\untab-$1.old"
+        ${Break}
+      ${EndIf}
+    ${Next}
+    ClearErrors
+    Rename "$INSTDIR\untab.exe" "$INSTDIR\untab-$1.old"
+    ${If} ${Errors}
+      Goto failed
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+  Rename "$INSTDIR\untab.new" "$INSTDIR\untab.exe"
+  ${If} ${Errors}
+    Rename "$INSTDIR\untab-$1.old" "$INSTDIR\untab.exe"
+    Goto failed
+  ${EndIf}
+  Goto replaced
+  failed:
+    Delete "$INSTDIR\untab.new"
+    ${If} $3 == "yes"
+      Exec '"$2\untab.exe"'
+    ${EndIf}
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(CANNOT_REPLACE)" /SD IDOK
+    Abort
+  replaced:
+  ${If} $2 != $INSTDIR
+    !insertmacro DeleteProgram "$2"
+  ${EndIf}
+
   ; Only builds that do not link the loader statically have this file.
   File /nonfatal "${FILES}\WebView2Loader.dll"
   File "..\LICENSE"
+  SetOverwrite on
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "Untab"
@@ -154,11 +211,8 @@ Section "-Finish"
     Delete "$DESKTOP\Untab.lnk"
   ${EndIf}
 
-  ; An update started from Untab opens it again.
-  ${GetParameters} $0
-  ClearErrors
-  ${GetOptions} $0 "/RELAUNCH" $1
-  ${IfNot} ${Errors}
+  ; Updates from Untab 0.2.18 and earlier close it and want it open again.
+  ${If} $3 == "yes"
     Exec '"$INSTDIR\untab.exe"'
   ${ElseIf} ${Silent}
     ; Nobody may open Untab for a long time, so bring the apps up to date now.

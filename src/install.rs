@@ -92,7 +92,7 @@ pub fn install(id: &str) -> io::Result<App> {
     // computer: antivirus software distrusts those, and changing the file
     // breaks a signature. The icon comes from the shortcut and the window.
     if fs::read(&target).ok() != Some(fs::read(&source)?) {
-        let fresh = app.dir().join("new.tmp");
+        let fresh = app.dir().join(format!("new-{}.tmp", std::process::id()));
         fs::copy(&source, &fresh)?;
         discard(&target)?;
         fs::rename(&fresh, &target)?;
@@ -186,6 +186,14 @@ pub fn remove(id: &str) -> io::Result<()> {
 pub fn clean_up() {
     let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
     let _ = fs::remove_dir_all(trash());
+    // Programs that were still running when an update replaced them.
+    let folder = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
+    for entry in folder.and_then(|folder| fs::read_dir(folder).ok()).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("untab-") && name.ends_with(".old") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
     for entry in fs::read_dir(config::apps_dir()).into_iter().flatten().flatten() {
         if !entry.path().join("app.json").exists() {
             let _ = fs::remove_dir_all(entry.path());

@@ -5,6 +5,7 @@ compile_error!("Untab targets Windows (WebView2).");
 
 mod app;
 mod assets;
+mod audio;
 mod config;
 mod fetch;
 mod frame;
@@ -66,10 +67,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         (None, Some("--refresh")) => {
-            if !instance::is_running(manager::ID) {
-                manager::refresh()?;
-            }
-            return Ok(());
+            return Ok(manager::refresh()?);
         }
         (None, Some("--remove-everything")) => {
             remove_everything();
@@ -97,7 +95,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     match outcome {
         Outcome::Restart { hidden } => restart(hidden)?,
         // Only ever does something in the manager.
-        Outcome::Closed => update::finish(),
+        Outcome::Closed => update::finish()?,
     }
     Ok(())
 }

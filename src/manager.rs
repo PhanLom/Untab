@@ -12,11 +12,18 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{fs, io};
+use std::{
+    fs, io,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 use windows::core::HSTRING;
 
 /// Not a valid app id, so it can never clash with one.
 pub const ID: &str = "Manager";
+
+/// This is the first start after an update, and nobody has dismissed the news.
+static UPDATED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Deserialize)]
 #[serde(tag = "cmd", rename_all = "kebab-case")]
@@ -37,7 +44,9 @@ enum Command {
     SetUpdates { on: bool },
     CheckUpdates,
     InstallUpdate,
+    Restart,
     OpenRelease,
+    DismissUpdated,
     OpenSetAside,
     DismissSetAside,
 }
@@ -70,6 +79,9 @@ fn state() -> Value {
         "updates": settings.updates,
         "customized": assets::is_customized(),
         "setAside": settings.set_aside,
+        "update": update::news(),
+        "updated": UPDATED.load(Ordering::Relaxed),
+        "lastCheck": update::last_check(),
         "version": env!("CARGO_PKG_VERSION"),
         "webview": wry::webview_version().unwrap_or_default(),
     })
@@ -149,21 +161,36 @@ pub fn refresh() -> io::Result<()> {
 fn look_for_update(proxy: &Proxy, asked: bool) {
     let proxy = proxy.clone();
     std::thread::spawn(move || {
-        let (found, error) = match update::check() {
-            Ok(found) => (found, None),
-            Err(error) => {
-                log::write(&format!("cannot check for updates: {error}"));
-                (None, Some(error.to_string()))
-            }
-        };
+        let tell = |message| drop(proxy.send_event(Message::Job(message)));
+        let error = update::look(&|| tell(state())).err().map(|error| {
+            log::write(&format!("cannot update: {error}"));
+            error.to_string()
+        });
         if asked {
-            let result = json!({ "type": "checked", "found": found.is_some(), "error": error });
-            let _ = proxy.send_event(Message::Job(result));
+            tell(json!({ "type": "checked", "error": error }));
         }
-        if let Some(found) = found {
-            let _ = proxy.send_event(Message::Job(found));
+        tell(state());
+    });
+}
+
+/// For windows that stay open for days.
+fn keep_looking_for_updates(proxy: &Proxy) {
+    let proxy = proxy.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(60 * 60));
+        if update::is_due() {
+            look_for_update(&proxy, false);
         }
     });
+}
+
+fn remember_version() {
+    let settings = Settings::load();
+    let version = env!("CARGO_PKG_VERSION");
+    if settings.seen.as_deref() != Some(version) {
+        UPDATED.store(settings.seen.is_some(), Ordering::Relaxed);
+        let _ = Settings { seen: Some(version.into()), ..settings }.save();
+    }
 }
 
 fn handle(command: Command, frame: &Frame, proxy: &Proxy) {
@@ -231,7 +258,21 @@ fn handle(command: Command, frame: &Frame, proxy: &Proxy) {
             }
         }
         Command::CheckUpdates => look_for_update(proxy, true),
-        Command::InstallUpdate => job(proxy, "install-update", update::install),
+        Command::InstallUpdate => {
+            let restart = proxy.clone();
+            job(proxy, "install-update", move || {
+                update::install()?;
+                let _ = restart.send_event(Message::Job(json!({ "type": "restart" })));
+                Ok(())
+            });
+        }
+        Command::Restart => {
+            let _ = proxy.send_event(Message::Job(json!({ "type": "restart" })));
+        }
+        Command::DismissUpdated => {
+            UPDATED.store(false, Ordering::Relaxed);
+            show();
+        }
         Command::OpenRelease => shell::open(&update::PAGE.into()),
         Command::OpenSetAside => {
             if let Some(version) = Settings::load().set_aside {
@@ -250,6 +291,7 @@ pub fn run() -> Result<Outcome, Error> {
     if let Err(error) = assets::follow_program() {
         log::write(&format!("cannot update the interface files: {error}"));
     }
+    remember_version();
     let event_loop = frame::event_loop();
     let proxy = event_loop.create_proxy();
     let options = Options {
@@ -265,6 +307,7 @@ pub fn run() -> Result<Outcome, Error> {
     })?;
     frame.show();
     job(&proxy, "refresh", refresh_apps);
+    keep_looking_for_updates(&proxy);
 
     Ok(frame::run(event_loop, &frame, |input| {
         let message = match input {
@@ -284,14 +327,14 @@ pub fn run() -> Result<Outcome, Error> {
                 Ok(command) => handle(command, &frame, &proxy),
                 Err(error) => log::write(&format!("manager: bad command: {error}")),
             },
+            Message::Job(result) if result["type"] == "restart" => {
+                update::restart_after_close();
+                return false;
+            }
             Message::Job(result) => send(&frame.content, "untab.receive", &result),
             Message::Focused => send(&frame.content, "window.untab?.receive", &state()),
             Message::Request(Request::Show) => frame.show(),
-            Message::Request(Request::Quit) => {
-                // Sent by an installer, which must not get company.
-                update::forget();
-                return false;
-            }
+            Message::Request(Request::Quit) => return false,
             _ => {}
         }
         true
