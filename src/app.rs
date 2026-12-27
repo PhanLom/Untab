@@ -2,6 +2,7 @@
 
 use crate::{
     assets,
+    audio::MixerName,
     config::{self, App, Close, Engine, Item, Kind, Links},
     frame::{self, parse, send, BarCommand, Error, Frame, Input, Message, Options, Outcome},
     instance::Request,
@@ -58,6 +59,7 @@ struct State<'a> {
     editing: bool,
     site_color: String,
     tray: Option<TrayIcon>,
+    mixer: Option<MixerName>,
 }
 
 impl State<'_> {
@@ -231,6 +233,9 @@ impl State<'_> {
         let moved = app.url != self.app.url;
         self.app = app;
         self.update_tray();
+        if let Some(mixer) = &self.mixer {
+            mixer.rename(&self.app.name);
+        }
         self.show_state(None);
         if moved {
             let _ = self.frame.content.load_url(&self.app.url);
@@ -360,8 +365,11 @@ pub fn run(app: App, background: bool) -> Result<Outcome, Error> {
         frame.window.set_window_icon(Some(icon));
     }
 
+    let mixer = MixerName::new(&frame.content, &app.name, &app.dir().join("icon.ico"))
+        .map_err(|error| log::write(&format!("no name in the volume mixer: {error}")))
+        .ok();
     let mut state =
-        State { app, frame: &frame, editing: false, site_color: String::new(), tray: None };
+        State { app, frame: &frame, editing: false, site_color: String::new(), tray: None, mixer };
     state.update_tray();
     update::watch();
     if !(background && state.tray.is_some()) {

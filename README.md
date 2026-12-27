@@ -110,7 +110,8 @@ flowchart LR
 - **One program file.** `Music.exe` and `Mail.exe` are exact copies of `untab.exe` that know their app by the folder they are in. The icon comes from the shortcut and the window.
 - **Two kinds of isolation.** Apps can share one engine to save memory, or have their own. Logins are separate either way.
 - **Real clicks.** A button in the title bar counts as a click on the page itself. That is why it can open device pickers, which sites only allow after a click.
-- **Updates.** Untab asks GitHub for a new release when you open it, and once a day while an app is running. It checks the download and installs it when the Untab window is closed; running apps get it the next time you start them. You can turn this off in *Preferences*.
+- **Names.** The volume mixer shows each app under its own name and icon. In Task Manager the engine is always `msedgewebview2.exe`: that program belongs to Microsoft, is signed, and is the same for every app on the computer. The *Processes* tab groups it under the app.
+- **Updates.** Untab asks GitHub for a new release when you open it, and once a day while an app is running. It checks the download and installs it in the background without closing anything; Untab and running apps use the new version the next time you start them. You can turn this off in *Preferences*.
 - **Memory.** Untab itself is light, but a site needs as much memory as it would in a browser.
 
 <details>
@@ -172,6 +173,7 @@ makensis -DVERSION=0.2.0 -DFILES=..\target\release installer\untab.nsi
 | `src/app.rs` | The window of one app |
 | `src/frame.rs` | What both windows share: frame, title bar, fullscreen |
 | `src/install.rs` | Makes an app part of Windows, and removes it |
+| `src/audio.rs` | The name and icon of an app in the volume mixer |
 | `src/icon.rs` | Turns any image into a Windows icon |
 | `src/shell.rs` | Shortcuts, registry, message boxes |
 | `src/fetch.rs`, `src/site.rs` | Finds a site's name and icon |
